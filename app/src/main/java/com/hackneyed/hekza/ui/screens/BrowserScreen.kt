@@ -67,6 +67,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,6 +83,7 @@ import com.hackneyed.hekza.browser.JsDialogState
 import com.hackneyed.hekza.browser.JsDialogType
 import com.hackneyed.hekza.browser.LinkSnifferState
 import com.hackneyed.hekza.browser.LinkSnifferWebView
+import com.hackneyed.hekza.browser.PagePermissionHost
 import com.hackneyed.hekza.browser.SniffedLink
 import com.hackneyed.hekza.browser.SniffSource
 import com.hackneyed.hekza.ui.components.fileVisualFor
@@ -98,13 +100,25 @@ fun BrowserScreen(
     val sniffer = remember { LinkSnifferState() }
     val jsDialogs = remember { JsDialogState() }
     val fileChooser = remember { FileChooserHost() }
+    val permissionHost = remember { PagePermissionHost() }
+    val context = LocalContext.current
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         fileChooser.onResult(result.resultCode, result.data)
     }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        permissionHost.onAndroidPermissionResult(
+            grants.isNotEmpty() && grants.values.all { it },
+        )
+    }
     SideEffect {
         fileChooser.launch = { intent -> filePicker.launch(intent) }
+        permissionHost.launchAndroidPermissions = { permissions ->
+            permissionLauncher.launch(permissions)
+        }
     }
     val links by sniffer.links.collectAsStateWithLifecycle()
 
@@ -160,6 +174,7 @@ fun BrowserScreen(
                 jsDialogs = jsDialogs,
                 fileChooser = fileChooser,
                 fullscreen = fullscreen,
+                permissionHost = permissionHost,
                 restoredState = session.webViewState,
                 onSaveSessionState = { bundle ->
                     session.address = address
@@ -205,6 +220,24 @@ fun BrowserScreen(
         JsDialogDialog(
             dialog = dialog,
             onResult = { confirmed, value -> jsDialogs.dismiss(confirmed, value) },
+        )
+    }
+
+    permissionHost.geolocationPrompt?.let { prompt ->
+        AlertDialog(
+            onDismissRequest = { permissionHost.denyGeolocation() },
+            title = { Text("Location request") },
+            text = { Text("${prompt.origin} wants to know your location.") },
+            confirmButton = {
+                TextButton(onClick = { permissionHost.allowGeolocation(context) }) {
+                    Text("Allow")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { permissionHost.denyGeolocation() }) {
+                    Text("Block")
+                }
+            },
         )
     }
 }

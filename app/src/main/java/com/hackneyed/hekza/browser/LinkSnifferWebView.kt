@@ -18,6 +18,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
+import android.webkit.GeolocationPermissions
+import android.webkit.PermissionRequest
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -205,6 +207,7 @@ fun LinkSnifferWebView(
     jsDialogs: JsDialogState,
     fileChooser: FileChooserHost,
     fullscreen: FullscreenState,
+    permissionHost: PagePermissionHost,
     restoredState: Bundle? = null,
     onSaveSessionState: ((Bundle) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -230,6 +233,8 @@ fun LinkSnifferWebView(
                     loadWithOverviewMode = true
                     setSupportMultipleWindows(true)
                     javaScriptCanOpenWindowsAutomatically = true
+                    @Suppress("DEPRECATION")
+                    setGeolocationEnabled(true)
                 }
 
                 webChromeClient = object : WebChromeClient() {
@@ -243,6 +248,18 @@ fun LinkSnifferWebView(
 
                     override fun onHideCustomView() {
                         fullscreen.hide()
+                    }
+
+                    override fun onPermissionRequest(request: PermissionRequest?) {
+                        if (request == null) return
+                        permissionHost.handleWebPermission(this@apply.context, request)
+                    }
+
+                    override fun onGeolocationPermissionsShowPrompt(
+                        origin: String?,
+                        callback: GeolocationPermissions.Callback?,
+                    ) {
+                        permissionHost.handleGeolocation(origin, callback)
                     }
 
                     override fun onCreateWindow(
@@ -415,6 +432,7 @@ fun LinkSnifferWebView(
         },
         onRelease = { view ->
             fileChooser.cancel()
+            permissionHost.cancel()
             val bundle = Bundle()
             view.saveState(bundle)
             onSaveSessionState?.invoke(bundle)
