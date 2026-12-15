@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Transparent adaptive background, tinted by Android system -->
+    <group android:tint="?android:attr/colorControlNormal">
+        
+        <!-- Outer Hexagon Frame -->
+        <path
+            android:strokeColor="#FF000000"
+            android:strokeWidth="5.5"
+            android:strokeLineJoin="round"
+            android:strokeLineCap="round"
+            android:pathData="M54,18 L83,34.7 L83,68.3 L54,85 L25,68.3 L25,34.7 Z" />
+
+        <!-- Stylized Central "H" -->
+        <path
+            android:strokeColor="#FF000000"
+            android:strokeWidth="5.2"
+            android:strokeLineJoin="round"
+            android:strokeLineCap="round"
+            android:pathData="M54,24.5 L36.5,33 L36.5,60.5 M54,24.5 L71.5,33 L71.5,60.5 M36.5,46 L71.5,46" />
+
+        <!-- Downward Chevron Arrow -->
+        <path
+            android:strokeColor="#FF000000"
+            android:strokeWidth="5.2"
+            android:strokeLineJoin="round"
+            android:strokeLineCap="round"
+            android:pathData="M35,66.5 L54,76 L73,66.5" />
+    </group>
+</vector>

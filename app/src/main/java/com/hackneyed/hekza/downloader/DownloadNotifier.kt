@@ -60,7 +60,7 @@ class DownloadNotifier(private val context: Context) {
         val hasActive = running.any { it.statusEnum == DownloadStatus.ACTIVE }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_download)
+            .setSmallIcon(R.drawable.ic_stat_hekza)
             .setContentTitle(title)
             .setContentText(text)
             .setSubText("Hekza")

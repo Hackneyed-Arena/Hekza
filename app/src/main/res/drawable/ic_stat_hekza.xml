@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Brand mark scaled from the 108dp monochrome launcher layer for the
+     notification status bar (alpha-only). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M12,4 L18.44,7.71 L18.44,15.18 L12,18.89 L5.56,15.18 L5.56,7.71 Z" />
+
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M12,5.44 L8.11,7.33 L8.11,13.44 M12,5.44 L15.89,7.33 L15.89,13.44 M8.11,10.22 L15.89,10.22" />
+
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M7.78,14.78 L12,16.89 L16.22,14.78" />
+</vector>
