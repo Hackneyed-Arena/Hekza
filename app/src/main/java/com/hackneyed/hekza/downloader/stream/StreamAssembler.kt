@@ -9,6 +9,7 @@ import com.hackneyed.hekza.data.DownloadEntity
 import com.hackneyed.hekza.data.DownloadRepository
 import com.hackneyed.hekza.downloader.FileTarget
 import com.hackneyed.hekza.downloader.RandomAccessTarget
+import com.hackneyed.hekza.downloader.SpeedLimiter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -62,6 +63,7 @@ class StreamAssembler(
     private val repository: DownloadRepository,
     private val speeds: MutableStateFlow<Map<Long, Long>>,
     private val cacheDir: File,
+    private val speedLimiter: SpeedLimiter,
 ) {
 
     suspend fun assemble(
@@ -186,6 +188,7 @@ class StreamAssembler(
                         currentCoroutineContext().ensureActive()
                         val read = stream.read(buffer)
                         if (read == -1) break
+                        speedLimiter.acquire(read)
                         onChunk(buffer, read)
                     }
                 }

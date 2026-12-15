@@ -70,6 +70,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     onFolderChange = { folder -> viewModel.setDefaultFolder(folder) },
                     onSegmentsChange = { segments -> viewModel.setSegments(segments) },
                     onWifiOnlyChange = { enabled -> viewModel.setWifiOnly(enabled) },
+                    onSpeedLimitChange = { limit -> viewModel.setSpeedLimit(limit) },
                     onAbout = { showAbout = true },
                     modifier = Modifier.fillMaxSize(),
                 )

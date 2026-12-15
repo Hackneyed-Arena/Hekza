@@ -18,10 +18,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -49,6 +51,7 @@ import androidx.documentfile.provider.DocumentFile
 import com.hackneyed.hekza.data.AppSettings
 import com.hackneyed.hekza.data.FolderRef
 import com.hackneyed.hekza.data.SettingsStore
+import com.hackneyed.hekza.util.Format
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,12 +60,14 @@ fun SettingsScreen(
     onFolderChange: (FolderRef) -> Unit,
     onSegmentsChange: (Int) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
+    onSpeedLimitChange: (Long) -> Unit,
     onAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var folderMenu by remember { mutableStateOf(false) }
     var segmentsMenu by remember { mutableStateOf(false) }
+    var speedMenu by remember { mutableStateOf(false) }
 
     val folderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
@@ -208,6 +213,51 @@ fun SettingsScreen(
                             )
                         },
                     )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    Box {
+                        SettingRow(
+                            icon = Icons.Rounded.Speed,
+                            title = "Speed limit",
+                            subtitle = "Cap the total download speed",
+                            onClick = { speedMenu = true },
+                            trailing = {
+                                ValuePill(
+                                    if (settings.speedLimitBytesPerSec <= 0L) {
+                                        "Unlimited"
+                                    } else {
+                                        Format.speed(settings.speedLimitBytesPerSec)
+                                    },
+                                )
+                            },
+                        )
+                        DropdownMenu(
+                            expanded = speedMenu,
+                            onDismissRequest = { speedMenu = false },
+                        ) {
+                            listOf(0L, 1L, 2L, 5L, 10L).forEach { megabytes ->
+                                val value = megabytes * 1024 * 1024
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(if (value == 0L) "Unlimited" else Format.speed(value))
+                                    },
+                                    leadingIcon = {
+                                        if (value == settings.speedLimitBytesPerSec) {
+                                            Icon(Icons.Rounded.Check, null)
+                                        }
+                                    },
+                                    onClick = {
+                                        speedMenu = false
+                                        onSpeedLimitChange(value)
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -245,6 +295,21 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun ValuePill(text: String) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
     }
 }
 

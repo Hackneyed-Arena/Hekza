@@ -40,6 +40,8 @@ data class DownloadEntity(
     val segmentCount: Int = 8,
     /** Serialized per-segment progress: "start:end:done;start:end:done". */
     val segmentState: String = "",
+    /** ETag or Last-Modified captured at start, to detect a changed remote file. */
+    val remoteValidator: String? = null,
     val errorMessage: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),

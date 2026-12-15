@@ -49,6 +49,7 @@ data class ProbeResult(
     val mimeType: String? = null,
     val contentLength: Long = -1L,
     val supportsRanges: Boolean = false,
+    val validator: String? = null,
     val streamVariants: List<StreamVariant> = emptyList(),
 )
 
@@ -77,7 +78,9 @@ class DownloadManagerEngine(
 
     private val speeds = MutableStateFlow<Map<Long, Long>>(emptyMap())
 
-    private val assembler = StreamAssembler(client, repository, speeds, context.cacheDir)
+    private val speedLimiter = SpeedLimiter { settings.settings.value.speedLimitBytesPerSec }
+
+    private val assembler = StreamAssembler(client, repository, speeds, context.cacheDir, speedLimiter)
 
     init {
         runCatching {
@@ -244,6 +247,7 @@ class DownloadManagerEngine(
                     contentLength = parseTotalLength(response),
                     supportsRanges = response.code == 206 ||
                         response.header("Accept-Ranges")?.contains("bytes", ignoreCase = true) == true,
+                    validator = response.header("ETag") ?: response.header("Last-Modified"),
                 )
             }
         } catch (_: Exception) {
@@ -295,6 +299,7 @@ class DownloadManagerEngine(
 
             var total = download.totalBytes
             var supportsRanges = true
+            var remoteChanged = false
             if (stream != null) {
                 val baseName = download.fileName.substringBeforeLast('.', download.fileName)
                 val resolvedName = "$baseName.${stream.extension}"
@@ -302,14 +307,39 @@ class DownloadManagerEngine(
                     download = download.copy(fileName = resolvedName, mimeType = stream.mimeType)
                     repository.update(download)
                 }
-            } else if (total <= 0L) {
+            } else {
+                // Always probe: it yields the validator that detects a changed
+                // remote file before resuming into stale bytes.
                 val probe = probe(download.url)
-                total = probe.contentLength
-                val mime = download.mimeType.ifBlank { probe.mimeType.orEmpty() }
-                supportsRanges = probe.supportsRanges
-                if (total != download.totalBytes || mime != download.mimeType) {
-                    download = download.copy(totalBytes = total, mimeType = mime)
+                val isResume = download.segmentState.isNotBlank()
+                remoteChanged = isResume &&
+                    !download.remoteValidator.isNullOrBlank() &&
+                    !probe.validator.isNullOrBlank() &&
+                    probe.validator != download.remoteValidator
+
+                if (remoteChanged) {
+                    download = download.copy(
+                        totalBytes = probe.contentLength.takeIf { it > 0L } ?: download.totalBytes,
+                        segmentState = "",
+                        remoteValidator = probe.validator,
+                    )
                     repository.update(download)
+                } else {
+                    if (download.totalBytes <= 0L) total = probe.contentLength
+                    val mime = download.mimeType.ifBlank { probe.mimeType.orEmpty() }
+                    supportsRanges = probe.supportsRanges
+                    val validator = probe.validator ?: download.remoteValidator
+                    if (total != download.totalBytes ||
+                        mime != download.mimeType ||
+                        validator != download.remoteValidator
+                    ) {
+                        download = download.copy(
+                            totalBytes = total,
+                            mimeType = mime,
+                            remoteValidator = validator,
+                        )
+                        repository.update(download)
+                    }
                 }
             }
 
@@ -326,6 +356,7 @@ class DownloadManagerEngine(
             }
 
             destination.target.use { target ->
+                if (remoteChanged) target.truncate(0)
                 when {
                     stream != null -> {
                         finalTotal = if (stream.hasSeparateAudio) {
@@ -351,7 +382,7 @@ class DownloadManagerEngine(
                                 serialized = download.segmentState,
                                 totalBytes = total,
                                 targetSize = target.size,
-                                fresh = destination.fresh,
+                                fresh = destination.fresh || remoteChanged,
                             ) ?: SegmentPlan.create(total, settings.settings.value.segments)
 
                             runSegments(
@@ -528,6 +559,35 @@ class DownloadManagerEngine(
         progress: AtomicLong,
         allowFullResponse: Boolean,
     ) = withContext(Dispatchers.IO) {
+        var attempt = 0
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            try {
+                downloadSegmentAttempt(url, target, segment, progress, allowFullResponse)
+                return@withContext
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RangeNotSupportedException) {
+                throw e
+            } catch (e: FatalDownloadException) {
+                throw e
+            } catch (e: Exception) {
+                attempt++
+                if (attempt > MAX_SEGMENT_RETRIES) throw e
+                // The segment offset has advanced with every written chunk, so
+                // the next attempt simply asks for the remaining range.
+                delay(RETRY_BASE_DELAY_MS shl (attempt - 1))
+            }
+        }
+    }
+
+    private suspend fun downloadSegmentAttempt(
+        url: String,
+        target: RandomAccessTarget,
+        segment: Segment,
+        progress: AtomicLong,
+        allowFullResponse: Boolean,
+    ) {
         val request = Request.Builder()
             .url(url)
             .header("Range", "bytes=${segment.writePosition}-${segment.end}")
@@ -537,7 +597,22 @@ class DownloadManagerEngine(
         try {
             call.execute().use { response ->
                 if (response.code == 200 && !allowFullResponse) throw RangeNotSupportedException()
-                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                if (response.code == 200 && segment.done.get() > 0L) {
+                    // The server ignored the Range on a retry: restart the
+                    // single-segment fallback instead of writing at an offset.
+                    val written = segment.done.getAndSet(0L)
+                    progress.addAndGet(-written)
+                    target.truncate(0)
+                }
+                if (!response.isSuccessful) {
+                    if (response.code in 400..499 &&
+                        response.code != 408 &&
+                        response.code != 429
+                    ) {
+                        throw FatalDownloadException("HTTP ${response.code}")
+                    }
+                    throw IOException("HTTP ${response.code}")
+                }
                 val body = response.body ?: throw IOException("Empty response")
                 val source = body.source()
                 val buffer = ByteArray(BUFFER_SIZE)
@@ -551,6 +626,7 @@ class DownloadManagerEngine(
                     position += read
                     segment.done.addAndGet(read.toLong())
                     progress.addAndGet(read.toLong())
+                    speedLimiter.acquire(read)
                 }
 
                 if (segment.done.get() < segment.length) {
@@ -561,6 +637,8 @@ class DownloadManagerEngine(
             call.cancel()
         }
     }
+
+    private class FatalDownloadException(message: String) : IOException(message)
 
     /**
      * Fallback for servers without range support (or unknown content length):
@@ -595,6 +673,7 @@ class DownloadManagerEngine(
                     if (read == -1) break
                     target.writeAt(written, buffer, read)
                     written += read
+                    speedLimiter.acquire(read)
                     if (written - lastPersist > 1_000_000L) {
                         repository.updateProgress(
                             id = id,
@@ -632,6 +711,8 @@ class DownloadManagerEngine(
 
     companion object {
         private const val BUFFER_SIZE = 64 * 1024
+        private const val MAX_SEGMENT_RETRIES = 3
+        private const val RETRY_BASE_DELAY_MS = 800L
         const val WAITING_FOR_WIFI = "Waiting for Wi-Fi"
     }
 }

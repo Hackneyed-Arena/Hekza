@@ -148,5 +148,7 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
         if (!enabled) engine.retryWaitingForWifi()
     }
 
+    fun setSpeedLimit(bytesPerSecond: Long) = settingsStore.setSpeedLimit(bytesPerSecond)
+
     fun setDefaultFolder(folder: FolderRef) = settingsStore.setDefaultFolder(folder)
 }

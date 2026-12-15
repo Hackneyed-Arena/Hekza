@@ -31,6 +31,7 @@ data class AppSettings(
     val defaultFolder: FolderRef = FolderRef(FolderRef.MEDIASTORE_URI, "/Download"),
     val segments: Int = 8,
     val wifiOnly: Boolean = false,
+    val speedLimitBytesPerSec: Long = 0L,
 )
 
 class SettingsStore(context: Context) {
@@ -54,6 +55,7 @@ class SettingsStore(context: Context) {
             defaultFolder = folder,
             segments = prefs.getInt(KEY_SEGMENTS, 8).coerceIn(1, 32),
             wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY, false),
+            speedLimitBytesPerSec = prefs.getLong(KEY_SPEED_LIMIT, 0L).coerceAtLeast(0L),
         )
     }
 
@@ -76,11 +78,18 @@ class SettingsStore(context: Context) {
         _settings.update { it.copy(wifiOnly = wifiOnly) }
     }
 
+    fun setSpeedLimit(bytesPerSecond: Long) {
+        val clamped = bytesPerSecond.coerceAtLeast(0L)
+        prefs.edit().putLong(KEY_SPEED_LIMIT, clamped).apply()
+        _settings.update { it.copy(speedLimitBytesPerSec = clamped) }
+    }
+
     companion object {
         private const val KEY_FOLDER_URI = "default_folder_uri"
         private const val KEY_FOLDER_PATH = "default_folder_path"
         private const val KEY_SEGMENTS = "segments"
         private const val KEY_WIFI_ONLY = "wifi_only"
+        private const val KEY_SPEED_LIMIT = "speed_limit"
 
         private val DOWNLOAD_PATHS = setOf("/Download", "/Download/Media", "/Download/APKs")
 
