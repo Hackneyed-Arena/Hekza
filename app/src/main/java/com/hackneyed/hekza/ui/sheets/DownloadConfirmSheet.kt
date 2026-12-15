@@ -1,0 +1,230 @@
+package com.hackneyed.hekza.ui.sheets
+
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.documentfile.provider.DocumentFile
+import com.hackneyed.hekza.browser.SniffedLink
+import com.hackneyed.hekza.data.AppSettings
+import com.hackneyed.hekza.data.FolderRef
+import com.hackneyed.hekza.data.SettingsStore
+import com.hackneyed.hekza.downloader.DownloadFiles
+import com.hackneyed.hekza.downloader.ProbeResult
+import com.hackneyed.hekza.ui.components.fileVisualFor
+import com.hackneyed.hekza.util.Format
+
+/**
+ * Mandatory confirmation before a download starts. Every entry point (browser
+ * link, sniffer sheet, manual URL) funnels through this sheet.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DownloadConfirmSheet(
+    link: SniffedLink,
+    probe: ProbeResult?,
+    settings: AppSettings,
+    onProbe: () -> Unit,
+    onDismiss: () -> Unit,
+    onStart: (fileName: String, folder: FolderRef) -> Unit,
+) {
+    val context = LocalContext.current
+    val visual = fileVisualFor(link.fileName, link.mimeType)
+
+    var fileName by rememberSaveable(link.url) {
+        mutableStateOf(DownloadFiles.sanitizeFileName(link.fileName))
+    }
+    var folder by remember(link.url) {
+        mutableStateOf(FolderRef(uri = null, path = visual.suggestedFolder))
+    }
+    var folderExpanded by remember { mutableStateOf(false) }
+
+    val folderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            val name = DocumentFile.fromTreeUri(context, uri)?.name
+            folder = FolderRef(uri.toString(), name?.let { "/$it" } ?: "/Selected folder")
+        }
+    }
+
+    LaunchedEffect(link.url) { onProbe() }
+
+    LaunchedEffect(probe) {
+        val probed = probe?.fileName?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        if (fileName == DownloadFiles.sanitizeFileName(link.fileName)) {
+            fileName = DownloadFiles.sanitizeFileName(probed)
+        }
+    }
+
+    val size = when {
+        link.sizeBytes > 0 -> link.sizeBytes
+        (probe?.contentLength ?: -1L) > 0 -> probe!!.contentLength
+        else -> -1L
+    }
+    val mime = probe?.mimeType?.takeIf { it.isNotBlank() } ?: link.mimeType
+    val meta = buildList {
+        add(visual.kindLabel)
+        add(if (size > 0) Format.bytes(size) else "Size unknown")
+        mime.takeIf { it.isNotBlank() }?.let(::add)
+    }.joinToString(" · ")
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                        Icon(visual.icon, null, modifier = Modifier.size(20.dp))
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Start download?", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = fileName,
+                onValueChange = { fileName = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("File name") },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+            )
+
+            ExposedDropdownMenuBox(
+                expanded = folderExpanded,
+                onExpandedChange = { folderExpanded = it },
+            ) {
+                OutlinedTextField(
+                    value = folder.path,
+                    onValueChange = {},
+                    readOnly = true,
+                    modifier = Modifier
+                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        .fillMaxWidth(),
+                    label = { Text("Save to folder") },
+                    leadingIcon = { Icon(Icons.Rounded.Folder, null) },
+                    trailingIcon = {
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = folderExpanded)
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                )
+                ExposedDropdownMenu(
+                    expanded = folderExpanded,
+                    onDismissRequest = { folderExpanded = false },
+                ) {
+                    SettingsStore.PRESET_FOLDERS.forEach { path ->
+                        DropdownMenuItem(
+                            text = { Text(path) },
+                            leadingIcon = { Icon(Icons.Rounded.Folder, null) },
+                            onClick = {
+                                folder = FolderRef(uri = null, path = path)
+                                folderExpanded = false
+                            },
+                        )
+                    }
+                    if (settings.defaultFolder.uri != null) {
+                        DropdownMenuItem(
+                            text = { Text("Default · ${settings.defaultFolder.path}") },
+                            leadingIcon = { Icon(Icons.Rounded.Folder, null) },
+                            onClick = {
+                                folder = settings.defaultFolder
+                                folderExpanded = false
+                            },
+                        )
+                    }
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("Choose folder…") },
+                        leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) },
+                        onClick = {
+                            folderExpanded = false
+                            folderLauncher.launch(null)
+                        },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(2.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+                Button(
+                    onClick = { onStart(DownloadFiles.sanitizeFileName(fileName), folder) },
+                    enabled = fileName.isNotBlank(),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text("Start download")
+                }
+            }
+        }
+    }
+}

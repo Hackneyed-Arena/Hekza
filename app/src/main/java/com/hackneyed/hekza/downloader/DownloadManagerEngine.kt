@@ -1,0 +1,428 @@
+package com.hackneyed.hekza.downloader
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.SystemClock
+import com.hackneyed.hekza.data.DownloadRepository
+import com.hackneyed.hekza.data.DownloadStatus
+import com.hackneyed.hekza.data.SettingsStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+
+data class ProbeResult(
+    val fileName: String? = null,
+    val mimeType: String? = null,
+    val contentLength: Long = -1L,
+    val supportsRanges: Boolean = false,
+)
+
+/**
+ * Segmented HTTP download engine.
+ *
+ * Each download is split into N byte ranges (8 by default) that run as
+ * parallel OkHttp calls. Every connection writes positionally into the target
+ * file, so pause/resume simply persists the per-segment offsets and later
+ * continues with `Range: bytes=<position>-<end>`.
+ */
+class DownloadManagerEngine(
+    private val context: Context,
+    private val repository: DownloadRepository,
+    private val settings: SettingsStore,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
+    private val jobs = ConcurrentHashMap<Long, Job>()
+
+    private val speeds = MutableStateFlow<Map<Long, Long>>(emptyMap())
+
+    val aggregateSpeed: StateFlow<Long> = speeds
+        .map { entries -> entries.values.sum() }
+        .stateIn(scope, SharingStarted.Eagerly, 0L)
+
+    fun start(id: Long) {
+        if (jobs[id]?.isActive == true) return
+
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                runDownload(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The final status was already persisted by runDownload.
+            } finally {
+                speeds.update { it - id }
+                jobs.remove(id)
+                if (jobs.isEmpty()) DownloadService.stop(context)
+            }
+        }
+
+        if (jobs.putIfAbsent(id, job) != null) {
+            job.cancel()
+            return
+        }
+        // Start the service before the job so a job that finishes instantly
+        // still stops it afterwards (start -> stop ordering is preserved).
+        DownloadService.start(context)
+        job.start()
+    }
+
+    fun pause(id: Long) {
+        val job = jobs[id]
+        if (job != null) {
+            job.cancel()
+        } else {
+            scope.launch { repository.setStatusIfRunning(id, DownloadStatus.PAUSED) }
+        }
+        speeds.update { it - id }
+    }
+
+    fun pauseAll() {
+        jobs.keys.toList().forEach(::pause)
+        scope.launch {
+            repository.getRunning().forEach {
+                repository.setStatusIfRunning(it.id, DownloadStatus.PAUSED)
+            }
+        }
+    }
+
+    fun resumeAll() {
+        scope.launch {
+            repository.getUnfinished()
+                .filter { it.statusEnum == DownloadStatus.PAUSED || it.statusEnum == DownloadStatus.QUEUED }
+                .forEach { start(it.id) }
+        }
+    }
+
+    /** HEAD probe used by the confirmation sheet to show size/MIME up front. */
+    suspend fun probe(url: String): ProbeResult = withContext(Dispatchers.IO) {
+        val head = Request.Builder().url(url).head().build()
+        var result = executeProbe(head)
+        if (result == null) {
+            val ranged = Request.Builder()
+                .url(url)
+                .header("Range", "bytes=0-0")
+                .header("Accept-Encoding", "identity")
+                .build()
+            result = executeProbe(ranged)
+        }
+        result ?: ProbeResult()
+    }
+
+    private fun executeProbe(request: Request): ProbeResult? {
+        val call = client.newCall(request)
+        return try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) return null
+                ProbeResult(
+                    fileName = DownloadFiles.parseContentDisposition(
+                        response.header("Content-Disposition"),
+                    ),
+                    mimeType = response.header("Content-Type")
+                        ?.substringBefore(';')
+                        ?.trim()
+                        ?.takeIf { it.isNotEmpty() },
+                    contentLength = parseTotalLength(response),
+                    supportsRanges = response.code == 206 ||
+                        response.header("Accept-Ranges")?.contains("bytes", ignoreCase = true) == true,
+                )
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            call.cancel()
+        }
+    }
+
+    private fun parseTotalLength(response: Response): Long {
+        response.header("Content-Range")
+            ?.substringAfterLast('/')
+            ?.toLongOrNull()
+            ?.let { return it }
+        response.header("Content-Length")?.toLongOrNull()?.let { return it }
+        return response.body?.contentLength() ?: -1L
+    }
+
+    private suspend fun runDownload(id: Long) {
+        var download = repository.get(id) ?: return
+        if (download.statusEnum == DownloadStatus.COMPLETED) return
+
+        if (settings.settings.value.wifiOnly && !isUnmetered()) {
+            repository.setStatusIfRunning(id, DownloadStatus.PAUSED, "Waiting for Wi-Fi")
+            return
+        }
+
+        repository.activate(id)
+
+        var total = download.totalBytes
+        var mime = download.mimeType
+        var supportsRanges = true
+        if (total <= 0L) {
+            val probe = probe(download.url)
+            total = probe.contentLength
+            if (mime.isBlank()) mime = probe.mimeType.orEmpty()
+            supportsRanges = probe.supportsRanges
+            if (total != download.totalBytes || mime != download.mimeType) {
+                download = download.copy(totalBytes = total, mimeType = mime)
+                repository.update(download)
+            }
+        }
+
+        val destination = DownloadFiles.open(context, download)
+        if (download.targetUri != destination.targetUri) {
+            download = download.copy(targetUri = destination.targetUri)
+            repository.setTargetUri(id, destination.targetUri)
+        }
+
+        var completed = false
+        var failed: Exception? = null
+        var finalTotal = total
+
+        try {
+            destination.target.use { target ->
+                if (total > 0L && supportsRanges) {
+                    try {
+                        val plan = SegmentPlan.restore(
+                            serialized = download.segmentState,
+                            totalBytes = total,
+                            targetSize = target.size,
+                            fresh = destination.fresh,
+                        ) ?: SegmentPlan.create(total, settings.settings.value.segments)
+
+                        runSegments(
+                            id = id,
+                            url = download.url,
+                            target = target,
+                            plan = plan,
+                            total = total,
+                            allowFullResponse = plan.segments.size == 1 && plan.totalDone() == 0L,
+                        )
+                        finalTotal = total
+                    } catch (_: RangeNotSupportedException) {
+                        target.truncate(0)
+                        val plan = SegmentPlan.create(total, 1)
+                        runSegments(
+                            id = id,
+                            url = download.url,
+                            target = target,
+                            plan = plan,
+                            total = total,
+                            allowFullResponse = true,
+                        )
+                        finalTotal = total
+                    }
+                } else {
+                    finalTotal = runSingleStream(id, download.url, target, total)
+                }
+                runCatching { target.flush() }
+            }
+            completed = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failed = e
+            throw e
+        } finally {
+            withContext(NonCancellable) {
+                speeds.update { it - id }
+                when {
+                    completed -> repository.markCompleted(id, finalTotal)
+                    failed != null -> repository.setStatusIfRunning(
+                        id,
+                        DownloadStatus.FAILED,
+                        failed.message ?: "Download failed",
+                    )
+
+                    else -> repository.setStatusIfRunning(id, DownloadStatus.PAUSED)
+                }
+            }
+        }
+    }
+
+    private suspend fun runSegments(
+        id: Long,
+        url: String,
+        target: RandomAccessTarget,
+        plan: SegmentPlan,
+        total: Long,
+        allowFullResponse: Boolean,
+    ) = coroutineScope {
+        val progress = AtomicLong(plan.totalDone())
+
+        val monitor = launch {
+            var lastBytes = progress.get()
+            var lastTime = SystemClock.elapsedRealtime()
+            try {
+                while (isActive) {
+                    delay(700)
+                    val now = SystemClock.elapsedRealtime()
+                    val bytes = progress.get()
+                    val elapsed = (now - lastTime).coerceAtLeast(1L)
+                    val speed = ((bytes - lastBytes) * 1000L / elapsed).coerceAtLeast(0L)
+                    speeds.update { it + (id to speed) }
+                    repository.updateProgress(id, bytes, total, speed, plan.serialize())
+                    lastBytes = bytes
+                    lastTime = now
+                }
+            } finally {
+                withContext(NonCancellable) {
+                    repository.updateProgress(id, progress.get(), total, 0, plan.serialize())
+                }
+                speeds.update { it - id }
+            }
+        }
+
+        try {
+            // Segments that already finished (for example after a crash right
+            // before the COMPLETED write) must not issue an empty range again.
+            val pending = plan.segments.filter { it.done.get() < it.length }
+            val segmentJobs = pending.map { segment ->
+                launch(Dispatchers.IO) {
+                    downloadSegment(url, target, segment, progress, allowFullResponse)
+                }
+            }
+            segmentJobs.joinAll()
+            if (progress.get() < total) throw IOException("Download incomplete")
+        } finally {
+            monitor.cancel()
+        }
+    }
+
+    private suspend fun downloadSegment(
+        url: String,
+        target: RandomAccessTarget,
+        segment: Segment,
+        progress: AtomicLong,
+        allowFullResponse: Boolean,
+    ) = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url)
+            .header("Range", "bytes=${segment.writePosition}-${segment.end}")
+            .header("Accept-Encoding", "identity")
+            .build()
+        val call = client.newCall(request)
+        try {
+            call.execute().use { response ->
+                if (response.code == 200 && !allowFullResponse) throw RangeNotSupportedException()
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                val body = response.body ?: throw IOException("Empty response")
+                val source = body.source()
+                val buffer = ByteArray(BUFFER_SIZE)
+                var position = segment.writePosition
+
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val read = source.read(buffer)
+                    if (read == -1) break
+                    target.writeAt(position, buffer, read)
+                    position += read
+                    segment.done.addAndGet(read.toLong())
+                    progress.addAndGet(read.toLong())
+                }
+
+                if (segment.done.get() < segment.length) {
+                    throw IOException("Connection closed before the segment finished")
+                }
+            }
+        } finally {
+            call.cancel()
+        }
+    }
+
+    /**
+     * Fallback for servers without range support (or unknown content length):
+     * a single sequential stream that restarts from zero.
+     */
+    private suspend fun runSingleStream(
+        id: Long,
+        url: String,
+        target: RandomAccessTarget,
+        declaredTotal: Long,
+    ): Long = withContext(Dispatchers.IO) {
+        target.truncate(0)
+        val call = client.newCall(
+            Request.Builder()
+                .url(url)
+                .header("Accept-Encoding", "identity")
+                .build(),
+        )
+        var written = 0L
+        var total = declaredTotal
+        var lastPersist = 0L
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                val body = response.body ?: throw IOException("Empty response")
+                if (body.contentLength() > 0) total = body.contentLength()
+                val source = body.source()
+                val buffer = ByteArray(BUFFER_SIZE)
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val read = source.read(buffer)
+                    if (read == -1) break
+                    target.writeAt(written, buffer, read)
+                    written += read
+                    if (written - lastPersist > 1_000_000L) {
+                        repository.updateProgress(
+                            id = id,
+                            downloadedBytes = written,
+                            totalBytes = total.coerceAtLeast(written),
+                            speedBytesPerSec = 0,
+                            segmentState = "",
+                        )
+                        lastPersist = written
+                    }
+                }
+            }
+            if (written <= 0L) throw IOException("No data received")
+            written
+        } finally {
+            call.cancel()
+        }
+    }
+
+    private fun isUnmetered(): Boolean {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = connectivity.activeNetwork ?: return false
+        val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
+    companion object {
+        private const val BUFFER_SIZE = 64 * 1024
+    }
+}

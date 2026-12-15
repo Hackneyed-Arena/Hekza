@@ -1,0 +1,124 @@
+package com.hackneyed.hekza.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hackneyed.hekza.browser.SniffSource
+import com.hackneyed.hekza.browser.SniffedLink
+import com.hackneyed.hekza.downloader.DownloadFiles
+import com.hackneyed.hekza.ui.components.AboutDialog
+import com.hackneyed.hekza.ui.components.FloatingNavWithFab
+import com.hackneyed.hekza.ui.screens.BrowserScreen
+import com.hackneyed.hekza.ui.screens.FilesScreen
+import com.hackneyed.hekza.ui.screens.SettingsScreen
+import com.hackneyed.hekza.ui.sheets.AddLinkSheet
+import com.hackneyed.hekza.ui.sheets.DownloadConfirmSheet
+
+@Composable
+fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
+    var tab by rememberSaveable { mutableStateOf(HekzaTab.FILES) }
+    var showAbout by remember { mutableStateOf(false) }
+    var showAddLink by remember { mutableStateOf(false) }
+    var confirmLink by remember { mutableStateOf<SniffedLink?>(null) }
+
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val aggregateSpeed by viewModel.aggregateSpeed.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val probe by viewModel.probe.collectAsStateWithLifecycle()
+
+    Scaffold(containerColor = MaterialTheme.colorScheme.surface) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            when (tab) {
+                HekzaTab.FILES -> FilesScreen(
+                    downloads = downloads,
+                    aggregateSpeed = aggregateSpeed,
+                    onToggle = viewModel::toggle,
+                    onPauseAll = viewModel::pauseAll,
+                    onResumeAll = viewModel::resumeAll,
+                    onAbout = { showAbout = true },
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                HekzaTab.BROWSER -> BrowserScreen(
+                    onGet = { link ->
+                        viewModel.clearProbe()
+                        confirmLink = link
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                HekzaTab.SETTINGS -> SettingsScreen(
+                    settings = settings,
+                    onFolderChange = { folder -> viewModel.setDefaultFolder(folder) },
+                    onSegmentsChange = { segments -> viewModel.setSegments(segments) },
+                    onWifiOnlyChange = { enabled -> viewModel.setWifiOnly(enabled) },
+                    onAbout = { showAbout = true },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            FloatingNavWithFab(
+                selected = tab,
+                onSelect = { tab = it },
+                onFabClick = { showAddLink = true },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+    }
+
+    if (showAddLink) {
+        AddLinkSheet(
+            onDismiss = { showAddLink = false },
+            onConfirm = { url ->
+                showAddLink = false
+                val name = DownloadFiles.fileNameFromUrl(url)
+                viewModel.clearProbe()
+                confirmLink = SniffedLink(
+                    url = url,
+                    fileName = name,
+                    mimeType = DownloadFiles.guessMimeType(name),
+                    source = SniffSource.USER,
+                )
+            },
+        )
+    }
+
+    confirmLink?.let { link ->
+        DownloadConfirmSheet(
+            link = link,
+            probe = probe,
+            settings = settings,
+            onProbe = { viewModel.probeLink(link.url) },
+            onDismiss = {
+                confirmLink = null
+                viewModel.clearProbe()
+            },
+            onStart = { fileName, folder ->
+                viewModel.enqueue(link, fileName, folder)
+                confirmLink = null
+                viewModel.clearProbe()
+                tab = HekzaTab.FILES
+            },
+        )
+    }
+
+    if (showAbout) {
+        AboutDialog(onDismiss = { showAbout = false })
+    }
+}

@@ -1,0 +1,275 @@
+package com.hackneyed.hekza.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.hackneyed.hekza.data.DownloadEntity
+import com.hackneyed.hekza.data.DownloadStatus
+import com.hackneyed.hekza.ui.components.DownloadRow
+import com.hackneyed.hekza.util.Format
+
+private enum class DownloadFilter(val label: String) {
+    ALL("All"),
+    ACTIVE("Active"),
+    COMPLETED("Completed"),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FilesScreen(
+    downloads: List<DownloadEntity>,
+    aggregateSpeed: Long,
+    onToggle: (DownloadEntity) -> Unit,
+    onPauseAll: () -> Unit,
+    onResumeAll: () -> Unit,
+    onAbout: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(DownloadFilter.ALL) }
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+
+    val filtered = remember(downloads, query, filter) {
+        downloads.filter { download ->
+            val matchesQuery = query.isBlank() ||
+                download.fileName.contains(query, ignoreCase = true)
+            val matchesFilter = when (filter) {
+                DownloadFilter.ALL -> true
+                DownloadFilter.ACTIVE -> download.statusEnum in setOf(
+                    DownloadStatus.ACTIVE,
+                    DownloadStatus.PAUSED,
+                    DownloadStatus.QUEUED,
+                )
+
+                DownloadFilter.COMPLETED -> download.statusEnum == DownloadStatus.COMPLETED
+            }
+            matchesQuery && matchesFilter
+        }
+    }
+
+    val hasActive = downloads.any { it.statusEnum == DownloadStatus.ACTIVE }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+    ) {
+        LargeTopAppBar(
+            title = {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 16.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Text("Downloads", modifier = Modifier.weight(1f))
+                    Text(
+                        text = Format.speed(aggregateSpeed),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
+            },
+            navigationIcon = {
+                IconButton(
+                    onClick = {
+                        searchExpanded = !searchExpanded
+                        if (!searchExpanded) query = ""
+                    },
+                ) {
+                    Icon(
+                        imageVector = if (searchExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
+                        contentDescription = "Search",
+                    )
+                }
+            },
+            actions = {
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(Icons.Rounded.MoreVert, "More options")
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(if (hasActive) "Pause all" else "Resume all") },
+                            leadingIcon = {
+                                Icon(
+                                    if (hasActive) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    null,
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                if (hasActive) onPauseAll() else onResumeAll()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("About") },
+                            leadingIcon = { Icon(Icons.Rounded.Info, null) },
+                            onClick = {
+                                menuExpanded = false
+                                onAbout()
+                            },
+                        )
+                    }
+                }
+            },
+            scrollBehavior = scrollBehavior,
+            colors = TopAppBarDefaults.largeTopAppBarColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+            ),
+        )
+
+        AnimatedVisibility(visible = searchExpanded) {
+            TextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                placeholder = { Text("Filter by filename…") },
+                leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Rounded.Close, "Clear")
+                        }
+                    }
+                } else {
+                    null
+                },
+                singleLine = true,
+                shape = CircleShape,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = filter == DownloadFilter.ALL,
+                onClick = { filter = DownloadFilter.ALL },
+                label = { Text("All") },
+                leadingIcon = if (filter == DownloadFilter.ALL) {
+                    { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(16.dp)) }
+                } else {
+                    null
+                },
+            )
+            FilterChip(
+                selected = filter == DownloadFilter.ACTIVE,
+                onClick = { filter = DownloadFilter.ACTIVE },
+                label = { Text("Active") },
+            )
+            FilterChip(
+                selected = filter == DownloadFilter.COMPLETED,
+                onClick = { filter = DownloadFilter.COMPLETED },
+                label = { Text("Completed") },
+            )
+        }
+
+        if (filtered.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.Inbox,
+                    null,
+                    modifier = Modifier.size(36.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = if (query.isBlank()) "No files here" else "No matches for \"$query\"",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 6.dp,
+                    bottom = 120.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(filtered, key = { it.id }) { download ->
+                    DownloadRow(
+                        download = download,
+                        onToggle = { onToggle(download) },
+                    )
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,70 @@
+package com.hackneyed.hekza.downloader
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.IBinder
+import androidx.core.content.ContextCompat
+import com.hackneyed.hekza.data.DownloadStatus
+import com.hackneyed.hekza.di.ServiceLocator
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+
+/**
+ * Foreground service that keeps the segmented engine alive and mirrors its
+ * aggregate progress into an ongoing notification.
+ */
+class DownloadService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var notifier: DownloadNotifier
+
+    override fun onCreate() {
+        super.onCreate()
+        ServiceLocator.init(applicationContext)
+        notifier = DownloadNotifier(this)
+        startForeground(DownloadNotifier.NOTIFICATION_ID, notifier.build(emptyList(), 0L))
+
+        scope.launch {
+            combine(
+                ServiceLocator.repository.observeAll(),
+                ServiceLocator.engine.aggregateSpeed,
+            ) { downloads, speed -> downloads to speed }
+                .collect { (downloads, speed) ->
+                    val running = downloads.filter {
+                        it.statusEnum == DownloadStatus.ACTIVE ||
+                            it.statusEnum == DownloadStatus.QUEUED
+                    }
+                    notifier.update(running, speed)
+                }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        fun start(context: Context) {
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, DownloadService::class.java),
+                )
+            }
+        }
+
+        fun stop(context: Context) {
+            runCatching { context.stopService(Intent(context, DownloadService::class.java)) }
+        }
+    }
+}

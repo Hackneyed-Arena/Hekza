@@ -1,0 +1,198 @@
+package com.hackneyed.hekza.browser
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.view.ViewGroup
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+
+/**
+ * Imperative bridge to the underlying WebView, exposed as Compose state for
+ * the browser toolbar.
+ */
+@Stable
+class BrowserController {
+    internal var webView: WebView? = null
+
+    var canGoBack by mutableStateOf(false)
+        private set
+    var canGoForward by mutableStateOf(false)
+        private set
+    var currentUrl by mutableStateOf("")
+        private set
+    var title by mutableStateOf("")
+        private set
+    var isLoading by mutableStateOf(false)
+        private set
+    var progress by mutableFloatStateOf(0f)
+        private set
+
+    fun load(url: String) {
+        webView?.loadUrl(url)
+    }
+
+    fun back() {
+        webView?.goBack()
+    }
+
+    fun forward() {
+        webView?.goForward()
+    }
+
+    fun reload() {
+        webView?.reload()
+    }
+
+    internal fun bind(view: WebView) {
+        webView = view
+        syncHistory()
+    }
+
+    internal fun unbind() {
+        webView = null
+    }
+
+    internal fun syncHistory() {
+        canGoBack = webView?.canGoBack() == true
+        canGoForward = webView?.canGoForward() == true
+    }
+
+    internal fun onStarted(url: String) {
+        currentUrl = url
+        isLoading = true
+        progress = 0f
+        syncHistory()
+    }
+
+    internal fun onFinished(url: String) {
+        currentUrl = url
+        isLoading = false
+        progress = 1f
+        syncHistory()
+    }
+
+    internal fun onProgress(percent: Int) {
+        progress = (percent / 100f).coerceIn(0f, 1f)
+    }
+
+    internal fun onTitleChanged(value: String?) {
+        if (!value.isNullOrBlank()) title = value
+    }
+}
+
+/**
+ * WebView wired for three-layer automatic download detection:
+ *  1. `setDownloadListener` for direct binary/attachment downloads.
+ *  2. `shouldInterceptRequest` for media/archive URLs requested by the page.
+ *  3. The collected links feed the auto-sniffer banner and bottom sheet.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun LinkSnifferWebView(
+    controller: BrowserController,
+    sniffer: LinkSnifferState,
+    modifier: Modifier = Modifier,
+) {
+    AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            WebView(context).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+
+                settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    databaseEnabled = true
+                    loadsImagesAutomatically = true
+                    mediaPlaybackRequiresUserGesture = false
+                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    useWideViewPort = true
+                    loadWithOverviewMode = true
+                }
+
+                webChromeClient = object : WebChromeClient() {
+                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                        controller.onProgress(newProgress)
+                    }
+
+                    override fun onReceivedTitle(view: WebView?, title: String?) {
+                        controller.onTitleChanged(title)
+                    }
+                }
+
+                webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                        super.onPageStarted(view, url, favicon)
+                        sniffer.reset()
+                        controller.onStarted(url.orEmpty())
+                    }
+
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        super.onPageFinished(view, url)
+                        controller.onFinished(url.orEmpty())
+                    }
+
+                    override fun doUpdateVisitedHistory(
+                        view: WebView?,
+                        url: String?,
+                        isReload: Boolean,
+                    ) {
+                        super.doUpdateVisitedHistory(view, url, isReload)
+                        controller.syncHistory()
+                    }
+
+                    // Layer 2: inspect every outgoing request for downloadable
+                    // media/archive extensions. Runs on a background thread.
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                    ): WebResourceResponse? {
+                        request?.url?.toString()?.let(sniffer::offerNetwork)
+                        return super.shouldInterceptRequest(view, request)
+                    }
+
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                    ): Boolean {
+                        val url = request?.url?.toString() ?: return false
+                        // Keep web + about pages inside the WebView, block
+                        // intent://, market://, mailto: and friends.
+                        return !(url.startsWith("http://") ||
+                            url.startsWith("https://") ||
+                            url.startsWith("about:"))
+                    }
+                }
+
+                // Layer 1: direct downloads / attachments.
+                setDownloadListener { url, _, contentDisposition, mimeType, contentLength ->
+                    sniffer.offerDownload(url, contentDisposition, mimeType, contentLength)
+                }
+
+                controller.bind(this)
+            }
+        },
+        onRelease = { view ->
+            controller.unbind()
+            view.stopLoading()
+            view.loadUrl("about:blank")
+            view.destroy()
+        },
+    )
+}
