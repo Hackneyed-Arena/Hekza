@@ -1,8 +1,12 @@
 package com.hackneyed.hekza.browser
 
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.view.ViewGroup
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -126,6 +130,58 @@ class JsDialogState {
 }
 
 /**
+ * Bridges `<input type="file">` from the WebView to an ActivityResult
+ * launcher owned by the Compose screen.
+ */
+@Stable
+class FileChooserHost {
+    private var pending: ValueCallback<Array<Uri>>? = null
+    internal var launch: ((Intent) -> Unit)? = null
+
+    internal fun open(
+        callback: ValueCallback<Array<Uri>>?,
+        params: WebChromeClient.FileChooserParams?,
+    ): Boolean {
+        // Only one file chooser may be outstanding at a time.
+        pending?.onReceiveValue(null)
+        pending = callback
+
+        val intent = params?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+
+        val launch = launch
+        if (launch == null) {
+            pending = null
+            callback?.onReceiveValue(null)
+            return false
+        }
+        return try {
+            launch(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            pending = null
+            callback?.onReceiveValue(null)
+            false
+        }
+    }
+
+    fun onResult(resultCode: Int, data: Intent?) {
+        val callback = pending ?: return
+        pending = null
+        callback.onReceiveValue(
+            WebChromeClient.FileChooserParams.parseResult(resultCode, data),
+        )
+    }
+
+    fun cancel() {
+        pending?.onReceiveValue(null)
+        pending = null
+    }
+}
+
+/**
  * WebView wired for three-layer automatic download detection:
  *  1. `setDownloadListener` for direct binary/attachment downloads.
  *  2. `shouldInterceptRequest` for media/archive URLs requested by the page.
@@ -137,6 +193,7 @@ fun LinkSnifferWebView(
     controller: BrowserController,
     sniffer: LinkSnifferState,
     jsDialogs: JsDialogState,
+    fileChooser: FileChooserHost,
     modifier: Modifier = Modifier,
 ) {
     AndroidView(
@@ -164,6 +221,12 @@ fun LinkSnifferWebView(
                     override fun onProgressChanged(view: WebView?, newProgress: Int) {
                         controller.onProgress(newProgress)
                     }
+
+                    override fun onShowFileChooser(
+                        webView: WebView?,
+                        filePathCallback: ValueCallback<Array<Uri>>?,
+                        fileChooserParams: FileChooserParams?,
+                    ): Boolean = fileChooser.open(filePathCallback, fileChooserParams)
 
                     override fun onReceivedTitle(view: WebView?, title: String?) {
                         controller.onTitleChanged(title)
@@ -276,6 +339,7 @@ fun LinkSnifferWebView(
             }
         },
         onRelease = { view ->
+            fileChooser.cancel()
             controller.unbind()
             view.stopLoading()
             view.loadUrl("about:blank")

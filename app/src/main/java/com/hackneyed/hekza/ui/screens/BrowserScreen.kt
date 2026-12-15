@@ -2,6 +2,8 @@ package com.hackneyed.hekza.ui.screens
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hackneyed.hekza.browser.BrowserController
+import com.hackneyed.hekza.browser.FileChooserHost
 import com.hackneyed.hekza.browser.JsDialog
 import com.hackneyed.hekza.browser.JsDialogState
 import com.hackneyed.hekza.browser.JsDialogType
@@ -85,6 +89,15 @@ fun BrowserScreen(
     val controller = remember { BrowserController() }
     val sniffer = remember { LinkSnifferState() }
     val jsDialogs = remember { JsDialogState() }
+    val fileChooser = remember { FileChooserHost() }
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        fileChooser.onResult(result.resultCode, result.data)
+    }
+    SideEffect {
+        fileChooser.launch = { intent -> filePicker.launch(intent) }
+    }
     val links by sniffer.links.collectAsStateWithLifecycle()
 
     var address by rememberSaveable { mutableStateOf("") }
@@ -131,6 +144,7 @@ fun BrowserScreen(
                 controller = controller,
                 sniffer = sniffer,
                 jsDialogs = jsDialogs,
+                fileChooser = fileChooser,
                 modifier = Modifier.fillMaxSize(),
             )
 
