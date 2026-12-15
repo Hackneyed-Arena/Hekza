@@ -111,8 +111,8 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                 confirmLink = null
                 viewModel.clearProbe()
             },
-            onStart = { fileName, folder ->
-                viewModel.enqueue(link, fileName, folder)
+            onStart = { fileName, folder, variantIndex ->
+                viewModel.enqueue(link, fileName, folder, variantIndex)
                 confirmLink = null
                 viewModel.clearProbe()
                 tab = HekzaTab.FILES

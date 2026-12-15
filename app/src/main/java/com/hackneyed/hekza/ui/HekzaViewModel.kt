@@ -52,15 +52,22 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
         _probe.value = null
     }
 
-    fun enqueue(link: SniffedLink, fileName: String, folder: FolderRef) {
+    fun enqueue(link: SniffedLink, fileName: String, folder: FolderRef, variantIndex: Int = -1) {
         viewModelScope.launch {
             val sanitized = uniqueFileName(
                 base = DownloadFiles.sanitizeFileName(fileName),
                 folderPath = folder.path,
             )
+            // The chosen stream quality rides along in the URL fragment:
+            // OkHttp strips it from requests, and it survives pause/resume.
+            val url = if (variantIndex >= 0) {
+                "${link.url.substringBefore('#')}#hekza-q=$variantIndex"
+            } else {
+                link.url
+            }
             val id = repository.insert(
                 DownloadEntity(
-                    url = link.url,
+                    url = url,
                     fileName = sanitized,
                     mimeType = link.mimeType.ifBlank { DownloadFiles.guessMimeType(sanitized) },
                     folderUri = folder.uri,

@@ -49,6 +49,7 @@ data class ProbeResult(
     val mimeType: String? = null,
     val contentLength: Long = -1L,
     val supportsRanges: Boolean = false,
+    val streamVariants: List<StreamVariant> = emptyList(),
 )
 
 /**
@@ -177,8 +178,43 @@ class DownloadManagerEngine(
         }
     }
 
-    /** HEAD probe used by the confirmation sheet to show size/MIME up front. */
+    /** Probe used by the confirmation sheet to show size/MIME/qualities. */
     suspend fun probe(url: String): ProbeResult = withContext(Dispatchers.IO) {
+        when {
+            HlsPlaylistParser.isHls(url) -> probeHls(url)
+            DashParser.isDash(url) -> probeDash(url)
+            else -> probeFile(url)
+        }
+    }
+
+    private fun probeHls(url: String): ProbeResult = runCatching {
+        when (val playlist = HlsPlaylistParser.parse(url, fetchPlaylistText(url))) {
+            is HlsPlaylist.Master -> ProbeResult(
+                mimeType = "application/vnd.apple.mpegurl",
+                contentLength = -1L,
+                supportsRanges = false,
+                streamVariants = playlist.variants,
+            )
+
+            is HlsPlaylist.Media -> ProbeResult(
+                mimeType = if (playlist.isFmp4) "video/mp4" else "video/mp2t",
+                contentLength = -1L,
+                supportsRanges = false,
+            )
+        }
+    }.getOrDefault(ProbeResult())
+
+    private fun probeDash(url: String): ProbeResult = runCatching {
+        val result = DashParser.parse(url, fetchPlaylistText(url))
+        ProbeResult(
+            mimeType = "application/dash+xml",
+            contentLength = -1L,
+            supportsRanges = false,
+            streamVariants = result.variants,
+        )
+    }.getOrDefault(ProbeResult())
+
+    private fun probeFile(url: String): ProbeResult {
         val head = Request.Builder().url(url).head().build()
         var result = executeProbe(head)
         if (result == null) {
@@ -189,7 +225,7 @@ class DownloadManagerEngine(
                 .build()
             result = executeProbe(ranged)
         }
-        result ?: ProbeResult()
+        return result ?: ProbeResult()
     }
 
     private fun executeProbe(request: Request): ProbeResult? {
@@ -246,12 +282,13 @@ class DownloadManagerEngine(
         try {
             // Stream manifests are resolved before the destination is created:
             // the container type decides the final file name and MIME type.
+            val requestedVariant = variantIndexFromUrl(download.url)
             val stream = when {
                 HlsPlaylistParser.isHls(download.url, download.mimeType) ->
-                    resolveHls(download.url)
+                    resolveHls(download.url, requestedVariant)
 
                 DashParser.isDash(download.url, download.mimeType) ->
-                    resolveDash(download.url)
+                    resolveDash(download.url, requestedVariant)
 
                 else -> null
             }
@@ -376,7 +413,7 @@ class DownloadManagerEngine(
      * Resolves a master playlist down to a media playlist and picks the
      * highest-bandwidth variant.
      */
-    private suspend fun resolveHls(url: String): StreamManifest = withContext(Dispatchers.IO) {
+    private suspend fun resolveHls(url: String, variantIndex: Int = -1): StreamManifest = withContext(Dispatchers.IO) {
         var playlistUrl = url
         var content = fetchPlaylistText(playlistUrl)
         var variants: List<StreamVariant> = emptyList()
@@ -385,7 +422,9 @@ class DownloadManagerEngine(
         var playlist = HlsPlaylistParser.parse(playlistUrl, content)
         if (playlist is HlsPlaylist.Master) {
             variants = playlist.variants
-            val best = variants.maxByOrNull { it.bandwidth } ?: variants.first()
+            val best = variants.getOrNull(variantIndex)
+                ?: variants.maxByOrNull { it.bandwidth }
+                ?: variants.first()
             selected = best
             playlistUrl = best.url
             content = fetchPlaylistText(playlistUrl)
@@ -418,8 +457,8 @@ class DownloadManagerEngine(
         }
     }
 
-    private suspend fun resolveDash(url: String): StreamManifest = withContext(Dispatchers.IO) {
-        val result = DashParser.parse(url, fetchPlaylistText(url))
+    private suspend fun resolveDash(url: String, variantIndex: Int = -1): StreamManifest = withContext(Dispatchers.IO) {
+        val result = DashParser.parse(url, fetchPlaylistText(url), variantIndex)
         StreamManifest(
             variants = result.variants,
             selectedVariant = result.selected,
@@ -583,6 +622,13 @@ class DownloadManagerEngine(
             capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
             capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
+
+    /**
+     * Quality choice is encoded in the stored URL fragment as
+     * "#hekza-q=<index>"; OkHttp strips the fragment from requests.
+     */
+    private fun variantIndexFromUrl(url: String): Int =
+        Regex("#hekza-q=(\\d+)").find(url)?.groupValues?.get(1)?.toIntOrNull() ?: -1
 
     companion object {
         private const val BUFFER_SIZE = 64 * 1024

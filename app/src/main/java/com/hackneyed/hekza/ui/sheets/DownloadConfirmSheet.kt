@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,6 +35,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,8 +52,10 @@ import com.hackneyed.hekza.data.FolderRef
 import com.hackneyed.hekza.data.SettingsStore
 import com.hackneyed.hekza.downloader.DownloadFiles
 import com.hackneyed.hekza.downloader.ProbeResult
+import com.hackneyed.hekza.downloader.stream.StreamVariant
 import com.hackneyed.hekza.ui.components.fileVisualFor
 import com.hackneyed.hekza.util.Format
+import java.util.Locale
 
 /**
  * Mandatory confirmation before a download starts. Every entry point (browser
@@ -64,7 +69,7 @@ fun DownloadConfirmSheet(
     settings: AppSettings,
     onProbe: () -> Unit,
     onDismiss: () -> Unit,
-    onStart: (fileName: String, folder: FolderRef) -> Unit,
+    onStart: (fileName: String, folder: FolderRef, variantIndex: Int) -> Unit,
 ) {
     val context = LocalContext.current
     val visual = fileVisualFor(link.fileName, link.mimeType)
@@ -76,6 +81,15 @@ fun DownloadConfirmSheet(
         mutableStateOf(SettingsStore.presetFor(visual.suggestedFolder))
     }
     var folderExpanded by remember { mutableStateOf(false) }
+    var qualityExpanded by remember { mutableStateOf(false) }
+    var qualityIndex by remember(link.url) { mutableIntStateOf(-1) }
+    val variants = probe?.streamVariants.orEmpty()
+
+    LaunchedEffect(variants) {
+        if (qualityIndex < 0 && variants.isNotEmpty()) {
+            qualityIndex = variants.indices.maxBy { variants[it].bandwidth }
+        }
+    }
 
     val folderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
@@ -164,6 +178,47 @@ fun DownloadConfirmSheet(
                 shape = RoundedCornerShape(16.dp),
             )
 
+            if (variants.size > 1) {
+                ExposedDropdownMenuBox(
+                    expanded = qualityExpanded,
+                    onExpandedChange = { qualityExpanded = it },
+                ) {
+                    OutlinedTextField(
+                        value = variants.getOrNull(qualityIndex)?.let(::qualityLabel)
+                            ?: "Auto (best)",
+                        onValueChange = {},
+                        readOnly = true,
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth(),
+                        label = { Text("Quality") },
+                        leadingIcon = { Icon(Icons.Rounded.Tune, null) },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = qualityExpanded)
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = qualityExpanded,
+                        onDismissRequest = { qualityExpanded = false },
+                    ) {
+                        variants.forEachIndexed { index, variant ->
+                            DropdownMenuItem(
+                                text = { Text(qualityLabel(variant)) },
+                                leadingIcon = {
+                                    if (index == qualityIndex) Icon(Icons.Rounded.Check, null)
+                                },
+                                onClick = {
+                                    qualityIndex = index
+                                    qualityExpanded = false
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
             ExposedDropdownMenuBox(
                 expanded = folderExpanded,
                 onExpandedChange = { folderExpanded = it },
@@ -227,7 +282,13 @@ fun DownloadConfirmSheet(
             ) {
                 TextButton(onClick = onDismiss) { Text("Cancel") }
                 Button(
-                    onClick = { onStart(DownloadFiles.sanitizeFileName(fileName), folder) },
+                    onClick = {
+                        onStart(
+                            DownloadFiles.sanitizeFileName(fileName),
+                            folder,
+                            qualityIndex,
+                        )
+                    },
                     enabled = fileName.isNotBlank(),
                     shape = RoundedCornerShape(12.dp),
                 ) {
@@ -236,4 +297,17 @@ fun DownloadConfirmSheet(
             }
         }
     }
+}
+
+private fun qualityLabel(variant: StreamVariant): String {
+    val name = variant.resolution?.takeIf { it.isNotBlank() }
+        ?: variant.name?.takeIf { it.isNotBlank() }
+        ?: "Default"
+    if (variant.bandwidth <= 0L) return name
+    val rate = if (variant.bandwidth >= 1_000_000L) {
+        String.format(Locale.US, "%.1f Mbps", variant.bandwidth / 1_000_000.0)
+    } else {
+        "${variant.bandwidth / 1000} kbps"
+    }
+    return "$name · $rate"
 }

@@ -145,6 +145,31 @@ class DashParserTest {
     }
 
     @Test
+    fun selectsRequestedQualityVariant() {
+        val mpd = """
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT8S">
+              <Period>
+                <AdaptationSet mimeType="video/mp4">
+                  <SegmentTemplate duration="4" timescale="1"
+                      initialization="${'$'}RepresentationID${'$'}-init.mp4"
+                      media="${'$'}RepresentationID${'$'}-${'$'}Number${'$'}.m4s"/>
+                  <Representation id="high" bandwidth="900000" width="1920" height="1080"/>
+                  <Representation id="low" bandwidth="200000" width="640" height="360"/>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+        """.trimIndent()
+
+        val auto = DashParser.parse(mpdUrl, mpd)
+        assertEquals("high", auto.selected!!.name)
+
+        val low = DashParser.parse(mpdUrl, mpd, variantIndex = 1)
+        assertEquals("low", low.selected!!.name)
+        assertEquals("https://cdn.example.com/stream/low-init.mp4", low.initSegment!!.url)
+        assertEquals("https://cdn.example.com/stream/low-1.m4s", low.segments.first().url)
+    }
+
+    @Test
     fun detectsDashUrls() {
         assertTrue(DashParser.isDash("https://x.dev/stream/manifest.mpd?token=1"))
         assertTrue(DashParser.isDash("https://x.dev/stream", "application/dash+xml"))

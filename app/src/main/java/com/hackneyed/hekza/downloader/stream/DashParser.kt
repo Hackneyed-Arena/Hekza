@@ -28,7 +28,7 @@ object DashParser {
         return path.endsWith(".mpd") || mimeType?.contains("dash+xml", ignoreCase = true) == true
     }
 
-    fun parse(mpdUrl: String, xml: String): DashResult {
+    fun parse(mpdUrl: String, xml: String, variantIndex: Int = -1): DashResult {
         val document = DocumentBuilderFactory.newInstance()
             .apply { isNamespaceAware = true }
             .newDocumentBuilder()
@@ -80,7 +80,7 @@ object DashParser {
             )
         }
 
-        val best = representations.maxByOrNull {
+        val best = representations.getOrNull(variantIndex) ?: representations.maxByOrNull {
             it.getAttribute("bandwidth").toLongOrNull() ?: 0L
         } ?: representations.first()
         val bestBase = resolveUrl(adaptationBase, firstChildText(best, "BaseURL").orEmpty())
@@ -140,7 +140,7 @@ object DashParser {
 
         return DashResult(
             variants = variants,
-            selected = variants.maxByOrNull { it.bandwidth },
+            selected = variants.getOrNull(variantIndex) ?: variants.maxByOrNull { it.bandwidth },
             segments = segments,
             initSegment = initSegment,
             mimeType = mimeType,
