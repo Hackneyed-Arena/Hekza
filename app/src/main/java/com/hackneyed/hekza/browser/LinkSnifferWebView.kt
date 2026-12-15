@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
+import android.os.Message
 import android.view.ViewGroup
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -225,9 +226,56 @@ fun LinkSnifferWebView(
                     mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     useWideViewPort = true
                     loadWithOverviewMode = true
+                    setSupportMultipleWindows(true)
+                    javaScriptCanOpenWindowsAutomatically = true
                 }
 
                 webChromeClient = object : WebChromeClient() {
+                    override fun onCreateWindow(
+                        view: WebView?,
+                        isDialog: Boolean,
+                        isUserGesture: Boolean,
+                        resultMsg: Message?,
+                    ): Boolean {
+                        val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                        val popupContext = view?.context ?: return false
+                        var handled = false
+
+                        fun handOff(url: String?, popup: WebView) {
+                            if (handled || url.isNullOrBlank() || url == "about:blank") return
+                            handled = true
+                            controller.load(url)
+                            popup.post { popup.destroy() }
+                        }
+
+                        val popup = WebView(popupContext).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    v: WebView?,
+                                    request: WebResourceRequest?,
+                                ): Boolean {
+                                    handOff(request?.url?.toString(), v ?: this@apply)
+                                    return true
+                                }
+
+                                override fun onPageStarted(
+                                    v: WebView?,
+                                    url: String?,
+                                    favicon: Bitmap?,
+                                ) {
+                                    super.onPageStarted(v, url, favicon)
+                                    if (v != null) handOff(url, v)
+                                }
+                            }
+                        }
+
+                        transport.webView = popup
+                        resultMsg.sendToTarget()
+                        return true
+                    }
+
                     override fun onProgressChanged(view: WebView?, newProgress: Int) {
                         controller.onProgress(newProgress)
                     }
