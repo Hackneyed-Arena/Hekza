@@ -139,6 +139,13 @@ class JsDialogState {
         current = null
         if (confirmed) dialog.onConfirm(promptValue) else dialog.onCancel()
     }
+
+    /** The page/WebView is going away: unblock any waiting JavaScript. */
+    fun cancel() {
+        val dialog = current ?: return
+        current = null
+        dialog.onCancel()
+    }
 }
 
 /**
@@ -209,6 +216,7 @@ fun LinkSnifferWebView(
     fullscreen: FullscreenState,
     permissionHost: PagePermissionHost,
     restoredState: Bundle? = null,
+    initialUrl: String? = null,
     onSaveSessionState: ((Bundle) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -424,8 +432,13 @@ fun LinkSnifferWebView(
                     sniffer.offerDownload(url, contentDisposition, mimeType, contentLength)
                 }
 
-                // Restore a previous session (tab switch or rotation).
-                restoredState?.let(::restoreState)
+                // Restore a previous session (tab switch or rotation), or
+                // reopen the tab URL after a process restart.
+                if (restoredState != null) {
+                    restoreState(restoredState)
+                } else {
+                    initialUrl?.let(::loadUrl)
+                }
 
                 controller.bind(this)
             }
@@ -433,6 +446,7 @@ fun LinkSnifferWebView(
         onRelease = { view ->
             fileChooser.cancel()
             permissionHost.cancel()
+            jsDialogs.cancel()
             val bundle = Bundle()
             view.saveState(bundle)
             onSaveSessionState?.invoke(bundle)

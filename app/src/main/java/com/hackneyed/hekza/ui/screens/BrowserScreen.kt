@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
@@ -57,6 +59,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -68,6 +71,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hackneyed.hekza.browser.BrowserController
+import com.hackneyed.hekza.browser.BrowserTab
 import com.hackneyed.hekza.browser.BrowserViewModel
 import com.hackneyed.hekza.browser.FileChooserHost
 import com.hackneyed.hekza.browser.FullscreenState
@@ -96,7 +102,8 @@ fun BrowserScreen(
     modifier: Modifier = Modifier,
 ) {
     val session: BrowserViewModel = viewModel()
-    val controller = remember { BrowserController() }
+    val tab = session.currentTab ?: return
+    val controller = tab.controller
     val sniffer = remember { LinkSnifferState() }
     val jsDialogs = remember { JsDialogState() }
     val fileChooser = remember { FileChooserHost() }
@@ -122,14 +129,27 @@ fun BrowserScreen(
     }
     val links by sniffer.links.collectAsStateWithLifecycle()
 
-    var address by remember { mutableStateOf(session.address) }
-    var hasPage by remember { mutableStateOf(session.hasPage) }
+    var address by remember(tab.id) { mutableStateOf(tab.url) }
+    var hasPage by remember(tab.id) { mutableStateOf(tab.hasPage) }
     var addressFocused by remember { mutableStateOf(false) }
     var showSnifferSheet by rememberSaveable { mutableStateOf(false) }
+    var showTabsSheet by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(tab.id) { sniffer.reset() }
 
     LaunchedEffect(controller.currentUrl, addressFocused) {
         if (!addressFocused && controller.currentUrl.isNotBlank()) {
             address = controller.currentUrl
+            tab.url = controller.currentUrl
+            tab.hasPage = true
+            hasPage = true
+        }
+    }
+
+    LaunchedEffect(controller.title, controller.currentUrl, hasPage) {
+        if (hasPage) {
+            tab.title = controller.title.takeIf { it.isNotBlank() } ?: pageTitle(tab.url)
+            session.persistTabs()
         }
     }
 
@@ -145,7 +165,10 @@ fun BrowserScreen(
         val target = normalizeAddress(input)
         if (target.isNotBlank()) {
             hasPage = true
+            tab.hasPage = true
+            tab.url = target
             address = target
+            session.persistTabs()
             controller.load(target)
         }
     }
@@ -155,6 +178,8 @@ fun BrowserScreen(
             controller = controller,
             address = address,
             hasPage = hasPage,
+            tabCount = session.tabs.size,
+            onTabsClick = { showTabsSheet = true },
             onAddressChange = { address = it },
             onAddressFocusChange = { addressFocused = it },
             onNavigate = { navigate(address) },
@@ -168,21 +193,29 @@ fun BrowserScreen(
         }
 
         Box(modifier = Modifier.weight(1f)) {
-            LinkSnifferWebView(
-                controller = controller,
-                sniffer = sniffer,
-                jsDialogs = jsDialogs,
-                fileChooser = fileChooser,
-                fullscreen = fullscreen,
-                permissionHost = permissionHost,
-                restoredState = session.webViewState,
-                onSaveSessionState = { bundle ->
-                    session.address = address
-                    session.hasPage = hasPage
-                    session.webViewState = bundle
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
+            key(tab.id) {
+                LinkSnifferWebView(
+                    controller = controller,
+                    sniffer = sniffer,
+                    jsDialogs = jsDialogs,
+                    fileChooser = fileChooser,
+                    fullscreen = fullscreen,
+                    permissionHost = permissionHost,
+                    restoredState = tab.webViewState,
+                    initialUrl = if (tab.webViewState == null) {
+                        tab.url.takeIf { tab.hasPage }
+                    } else {
+                        null
+                    },
+                    onSaveSessionState = { bundle ->
+                        tab.webViewState = bundle
+                        tab.url = address
+                        tab.hasPage = hasPage
+                        session.persistTabs()
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
 
             if (!hasPage) {
                 StartPage(
@@ -213,6 +246,23 @@ fun BrowserScreen(
                 onGet(link)
             },
             onDismiss = { showSnifferSheet = false },
+        )
+    }
+
+    if (showTabsSheet) {
+        TabsSheet(
+            tabs = session.tabs,
+            selectedId = session.selectedTabId,
+            onSelect = { id ->
+                session.selectTab(id)
+                showTabsSheet = false
+            },
+            onClose = { id -> session.closeTab(id) },
+            onNewTab = {
+                session.newTab()
+                showTabsSheet = false
+            },
+            onDismiss = { showTabsSheet = false },
         )
     }
 
@@ -282,6 +332,8 @@ private fun BrowserToolbar(
     controller: BrowserController,
     address: String,
     hasPage: Boolean,
+    tabCount: Int,
+    onTabsClick: () -> Unit,
     onAddressChange: (String) -> Unit,
     onAddressFocusChange: (Boolean) -> Unit,
     onNavigate: () -> Unit,
@@ -364,6 +416,29 @@ private fun BrowserToolbar(
                         "Reload",
                         modifier = Modifier.size(16.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Surface(
+                    onClick = onTabsClick,
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (tabCount > 1) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        Color.Transparent
+                    },
+                    contentColor = if (tabCount > 1) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .semantics { contentDescription = "Tabs ($tabCount)" },
+                ) {
+                    Text(
+                        text = tabCount.toString(),
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                     )
                 }
             }
@@ -682,6 +757,85 @@ private fun SniffedLinkRow(link: SniffedLink, onGet: () -> Unit) {
                 )
             }
             FilledTonalButton(onClick = onGet) { Text("Get") }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TabsSheet(
+    tabs: List<BrowserTab>,
+    selectedId: Long,
+    onSelect: (Long) -> Unit,
+    onClose: (Long) -> Unit,
+    onNewTab: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Tabs",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                FilledTonalButton(onClick = onNewTab, shape = RoundedCornerShape(12.dp)) {
+                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("New tab")
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 480.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(tabs, key = { it.id }) { item ->
+                    Surface(
+                        onClick = { onSelect(item.id) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (item.id == selectedId) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainer
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(
+                                start = 14.dp,
+                                end = 4.dp,
+                                top = 8.dp,
+                                bottom = 8.dp,
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = item.url.ifBlank { "New tab" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(onClick = { onClose(item.id) }) {
+                                Icon(Icons.Rounded.Close, "Close tab")
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
