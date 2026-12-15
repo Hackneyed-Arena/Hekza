@@ -1,6 +1,8 @@
 package com.hackneyed.hekza.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,14 +31,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hackneyed.hekza.data.DownloadEntity
 import com.hackneyed.hekza.data.DownloadStatus
 import com.hackneyed.hekza.util.Format
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 @Composable
 fun DownloadRow(
@@ -49,21 +60,47 @@ fun DownloadRow(
     // The dismiss state outlives status changes (queued -> active -> done), so
     // the callback must read the latest row instead of the first one captured.
     val latestDeleteRequest by rememberUpdatedState(onDeleteRequest)
+    val scope = rememberCoroutineScope()
+
+    // SwipeToDismissBox's velocity threshold is fixed, so a fast flick can
+    // dismiss a short drag. Track the real distance and require 70% of the row.
+    var rowWidth by remember { mutableIntStateOf(0) }
+    var dragDistance by remember { mutableFloatStateOf(0f) }
 
     val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart) {
-                latestDeleteRequest()
-            }
-            // Never dismiss here: the screen asks for confirmation first.
-            false
-        },
+        positionalThreshold = { totalDistance -> totalDistance * SWIPE_THRESHOLD },
     )
 
     SwipeToDismissBox(
         state = dismissState,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { rowWidth = it.width }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var lastX = down.position.x
+                    var total = 0f
+                    do {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change != null) {
+                            total += change.position.x - lastX
+                            lastX = change.position.x
+                        }
+                    } while (event.changes.any { it.pressed })
+                    dragDistance = abs(total)
+                }
+            },
         enableDismissFromStartToEnd = false,
+        onDismiss = { value ->
+            val deliberate = rowWidth > 0 && dragDistance >= rowWidth * SWIPE_THRESHOLD
+            if (value == SwipeToDismissBoxValue.EndToStart && deliberate) {
+                latestDeleteRequest()
+            }
+            // Never actually dismiss the row; ask first and snap back.
+            scope.launch { dismissState.reset() }
+        },
         backgroundContent = {
             Box(
                 modifier = Modifier
@@ -222,8 +259,10 @@ private fun DownloadRowContent(
     }
 }
 
-private fun metaText(download: DownloadEntity): String = when (download.statusEnum) {
-    DownloadStatus.COMPLETED ->
+/** Fraction of the row width a swipe must cover before asking to remove. */
+private const val SWIPE_THRESHOLD = 0.4f
+
+private fun metaText(download: DownloadEntity): String = when (download.statusEnum) {    DownloadStatus.COMPLETED ->
         "${Format.bytes(download.totalBytes)} · Completed"
 
     DownloadStatus.ACTIVE ->
