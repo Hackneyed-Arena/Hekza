@@ -35,8 +35,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
@@ -69,7 +71,7 @@ fun FilesScreen(
     aggregateSpeed: Long,
     onToggle: (DownloadEntity) -> Unit,
     onOpen: (DownloadEntity) -> Unit,
-    onDelete: (DownloadEntity) -> Unit,
+    onDelete: (DownloadEntity, Boolean) -> Unit,
     onPauseAll: () -> Unit,
     onResumeAll: () -> Unit,
     onAbout: () -> Unit,
@@ -79,6 +81,7 @@ fun FilesScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(DownloadFilter.ALL) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<DownloadEntity?>(null) }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
@@ -270,10 +273,63 @@ fun FilesScreen(
                         download = download,
                         onToggle = { onToggle(download) },
                         onOpen = { onOpen(download) },
-                        onDelete = { onDelete(download) },
+                        onDeleteRequest = { pendingDelete = download },
                     )
                 }
             }
         }
     }
+
+    pendingDelete?.let { download ->
+        DeleteDownloadDialog(
+            download = download,
+            onDismiss = { pendingDelete = null },
+            onKeepFile = {
+                onDelete(download, false)
+                pendingDelete = null
+            },
+            onDeleteFile = {
+                onDelete(download, true)
+                pendingDelete = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun DeleteDownloadDialog(
+    download: DownloadEntity,
+    onDismiss: () -> Unit,
+    onKeepFile: () -> Unit,
+    onDeleteFile: () -> Unit,
+) {
+    val completed = download.statusEnum == DownloadStatus.COMPLETED
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (completed) "Remove from downloads?" else "Cancel download?") },
+        text = {
+            Text(
+                if (completed) {
+                    "The downloaded file will stay in ${download.folderPath} unless you delete it."
+                } else {
+                    "The download will be stopped and removed from the list."
+                },
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onKeepFile) {
+                Text(if (completed) "Keep file" else "Remove")
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+                if (completed) {
+                    TextButton(onClick = onDeleteFile) {
+                        Text("Delete file", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+    )
 }

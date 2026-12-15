@@ -169,6 +169,25 @@ object DownloadFiles {
         runCatching { context.contentResolver.delete(uri, null, null) }
     }
 
+    /** Deletes the stored file/document behind a finished download. */
+    fun deleteTarget(context: Context, targetUri: String?) {
+        val target = targetUri ?: return
+        if (target.startsWith(ContentResolver.SCHEME_CONTENT)) {
+            val uri = Uri.parse(target)
+            runCatching {
+                if (uri.authority == MediaStore.AUTHORITY) {
+                    context.contentResolver.delete(uri, null, null)
+                } else {
+                    DocumentsContract.deleteDocument(context.contentResolver, uri)
+                }
+            }.onFailure {
+                runCatching { context.contentResolver.delete(uri, null, null) }
+            }
+        } else {
+            runCatching { File(target).delete() }
+        }
+    }
+
     /**
      * Atomically claims `fileName` (or the next free "name (n).ext") inside
      * [folder] by creating the file. Returns the reserved file.

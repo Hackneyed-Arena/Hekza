@@ -117,14 +117,17 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
             }
     }
 
-    fun delete(download: DownloadEntity) {
+    fun delete(download: DownloadEntity, deleteFile: Boolean) {
         if (download.statusEnum == DownloadStatus.ACTIVE ||
             download.statusEnum == DownloadStatus.QUEUED
         ) {
             engine.pause(download.id)
         }
-        if (download.statusEnum != DownloadStatus.COMPLETED) {
-            DownloadFiles.discard(getApplication(), download.targetUri)
+        val context = getApplication<Application>()
+        if (deleteFile) {
+            DownloadFiles.deleteTarget(context, download.targetUri)
+        } else if (download.statusEnum != DownloadStatus.COMPLETED) {
+            DownloadFiles.discard(context, download.targetUri)
         }
         viewModelScope.launch { repository.delete(download.id) }
     }

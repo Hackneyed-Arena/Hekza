@@ -28,6 +28,8 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,17 +43,20 @@ fun DownloadRow(
     download: DownloadEntity,
     onToggle: () -> Unit,
     onOpen: () -> Unit,
-    onDelete: () -> Unit,
+    onDeleteRequest: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // The dismiss state outlives status changes (queued -> active -> done), so
+    // the callback must read the latest row instead of the first one captured.
+    val latestDeleteRequest by rememberUpdatedState(onDeleteRequest)
+
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
             if (value == SwipeToDismissBoxValue.EndToStart) {
-                onDelete()
-                true
-            } else {
-                false
+                latestDeleteRequest()
             }
+            // Never dismiss here: the screen asks for confirmation first.
+            false
         },
     )
 
