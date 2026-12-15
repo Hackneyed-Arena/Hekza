@@ -54,6 +54,6 @@ class DownloadRepository(private val dao: DownloadDao) {
     suspend fun markCompleted(id: Long, totalBytes: Long) =
         dao.markCompleted(id, totalBytes, System.currentTimeMillis())
 
-    suspend fun setTargetUri(id: Long, targetUri: String) =
-        dao.setTargetUri(id, targetUri, System.currentTimeMillis())
+    suspend fun setTarget(id: Long, targetUri: String, fileName: String) =
+        dao.setTarget(id, targetUri, fileName, System.currentTimeMillis())
 }

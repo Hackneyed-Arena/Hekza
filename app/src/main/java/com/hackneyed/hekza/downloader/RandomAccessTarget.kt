@@ -85,10 +85,13 @@ class SafTarget(
 
 /**
  * Opens the destination for a download, creating the SAF document on first
- * use. [fresh] tells the engine whether any previous segment state is void.
+ * use. [resolvedFileName] can differ from the requested name when a file with
+ * that name already exists. [fresh] tells the engine whether any previous
+ * segment state is void.
  */
 data class DownloadDestination(
     val target: RandomAccessTarget,
     val targetUri: String,
+    val resolvedFileName: String,
     val fresh: Boolean,
 )

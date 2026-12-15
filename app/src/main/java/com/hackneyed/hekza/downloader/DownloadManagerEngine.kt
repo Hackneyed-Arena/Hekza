@@ -243,9 +243,14 @@ class DownloadManagerEngine(
         }
 
         val destination = DownloadFiles.open(context, download)
-        if (download.targetUri != destination.targetUri) {
-            download = download.copy(targetUri = destination.targetUri)
-            repository.setTargetUri(id, destination.targetUri)
+        if (download.targetUri != destination.targetUri ||
+            download.fileName != destination.resolvedFileName
+        ) {
+            download = download.copy(
+                targetUri = destination.targetUri,
+                fileName = destination.resolvedFileName,
+            )
+            repository.setTarget(id, destination.targetUri, destination.resolvedFileName)
         }
 
         var completed = false

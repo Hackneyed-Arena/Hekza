@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import com.hackneyed.hekza.data.DownloadEntity
 import java.io.File
@@ -24,11 +25,20 @@ object DownloadFiles {
             if (!folder.exists() && !folder.mkdirs()) {
                 throw IOException("Unable to create ${folder.absolutePath}")
             }
-            val file = File(folder, fileName)
-            val fresh = !file.exists() || file.length() == 0L
+            // Only reuse a path we created earlier (stored on the record).
+            // Anything else may belong to another app or an earlier download,
+            // so reserve a fresh, unique name instead of overwriting it.
+            val stored = download.targetUri?.let(::File)
+            val file = if (stored != null && stored.exists()) {
+                stored
+            } else {
+                reserveUniqueFile(folder, fileName)
+            }
+            val fresh = file.length() == 0L
             return DownloadDestination(
                 target = FileTarget(file),
                 targetUri = file.absolutePath,
+                resolvedFileName = file.name,
                 fresh = fresh,
             )
         }
@@ -43,20 +53,53 @@ object DownloadFiles {
         }
 
         val fresh = descriptor == null
+        var resolvedFileName = fileName
         if (descriptor == null) {
-            documentUri = createDocument(resolver, treeUri, mime, fileName)
+            val created = createDocument(resolver, treeUri, mime, fileName)
                 ?: throw IOException("Unable to create the file in the selected folder")
-            descriptor = resolver.openFileDescriptor(documentUri, "rw")
+            documentUri = created
+            descriptor = resolver.openFileDescriptor(created, "rw")
                 ?: throw IOException("Unable to write to the selected folder")
+            // The provider may have renamed the document to avoid a clash.
+            resolvedFileName = queryDisplayName(resolver, created) ?: fileName
         }
 
         val output = ParcelFileDescriptor.AutoCloseOutputStream(descriptor)
         return DownloadDestination(
             target = SafTarget(descriptor, output.channel),
             targetUri = documentUri.toString(),
+            resolvedFileName = resolvedFileName,
             fresh = fresh,
         )
     }
+
+    /**
+     * Atomically claims `fileName` (or the next free "name (n).ext") inside
+     * [folder] by creating the file. Returns the reserved file.
+     */
+    internal fun reserveUniqueFile(folder: File, fileName: String): File {
+        val stem = fileName.substringBeforeLast('.', fileName)
+        val extension = fileName.substringAfterLast('.', "")
+        var index = 0
+        while (true) {
+            val candidateName = when {
+                index == 0 -> fileName
+                extension.isBlank() -> "$stem ($index)"
+                else -> "$stem ($index).$extension"
+            }
+            val candidate = File(folder, candidateName)
+            if (candidate.createNewFile()) return candidate
+            index++
+        }
+    }
+
+    private fun queryDisplayName(resolver: ContentResolver, uri: Uri): String? =
+        runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                }
+        }.getOrNull()
 
     private fun createDocument(
         resolver: ContentResolver,

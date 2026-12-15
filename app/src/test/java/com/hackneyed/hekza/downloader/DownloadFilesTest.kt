@@ -2,9 +2,14 @@ package com.hackneyed.hekza.downloader
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class DownloadFilesTest {
+
+    @get:Rule
+    val temp = TemporaryFolder()
 
     @Test
     fun sanitizesUnsafeCharacters() {
@@ -34,5 +39,25 @@ class DownloadFilesTest {
             "héllo.zip",
             DownloadFiles.parseContentDisposition("attachment; filename*=UTF-8''h%C3%A9llo.zip"),
         )
+    }
+
+    @Test
+    fun reservesUniqueFileNames() {
+        val first = DownloadFiles.reserveUniqueFile(temp.root, "movie.mp4")
+        assertEquals("movie.mp4", first.name)
+        assertTrue(first.exists())
+
+        val second = DownloadFiles.reserveUniqueFile(temp.root, "movie.mp4")
+        assertEquals("movie (1).mp4", second.name)
+
+        val third = DownloadFiles.reserveUniqueFile(temp.root, "movie.mp4")
+        assertEquals("movie (2).mp4", third.name)
+    }
+
+    @Test
+    fun reservesUniqueNamesWithoutExtension() {
+        DownloadFiles.reserveUniqueFile(temp.root, "README")
+        val second = DownloadFiles.reserveUniqueFile(temp.root, "README")
+        assertEquals("README (1)", second.name)
     }
 }

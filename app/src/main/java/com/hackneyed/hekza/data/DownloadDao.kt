@@ -69,8 +69,8 @@ interface DownloadDao {
     )
     suspend fun markCompleted(id: Long, total: Long, now: Long)
 
-    @Query("UPDATE downloads SET targetUri = :targetUri, updatedAt = :now WHERE id = :id")
-    suspend fun setTargetUri(id: Long, targetUri: String, now: Long)
+    @Query("UPDATE downloads SET targetUri = :targetUri, fileName = :fileName, updatedAt = :now WHERE id = :id")
+    suspend fun setTarget(id: Long, targetUri: String, fileName: String, now: Long)
 
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun deleteById(id: Long)
