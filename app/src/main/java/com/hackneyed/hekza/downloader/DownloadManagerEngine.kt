@@ -8,6 +8,7 @@ import android.os.SystemClock
 import com.hackneyed.hekza.data.DownloadRepository
 import com.hackneyed.hekza.data.DownloadStatus
 import com.hackneyed.hekza.data.SettingsStore
+import com.hackneyed.hekza.downloader.stream.DashParser
 import com.hackneyed.hekza.downloader.stream.HlsPlaylist
 import com.hackneyed.hekza.downloader.stream.HlsPlaylistParser
 import com.hackneyed.hekza.downloader.stream.StreamAssembler
@@ -245,19 +246,23 @@ class DownloadManagerEngine(
         try {
             // Stream manifests are resolved before the destination is created:
             // the container type decides the final file name and MIME type.
-            val hls = if (HlsPlaylistParser.isHls(download.url, download.mimeType)) {
-                resolveHls(download.url)
-            } else {
-                null
+            val stream = when {
+                HlsPlaylistParser.isHls(download.url, download.mimeType) ->
+                    resolveHls(download.url)
+
+                DashParser.isDash(download.url, download.mimeType) ->
+                    resolveDash(download.url)
+
+                else -> null
             }
 
             var total = download.totalBytes
             var supportsRanges = true
-            if (hls != null) {
+            if (stream != null) {
                 val baseName = download.fileName.substringBeforeLast('.', download.fileName)
-                val resolvedName = "$baseName.${hls.extension}"
-                if (resolvedName != download.fileName || hls.mimeType != download.mimeType) {
-                    download = download.copy(fileName = resolvedName, mimeType = hls.mimeType)
+                val resolvedName = "$baseName.${stream.extension}"
+                if (resolvedName != download.fileName || stream.mimeType != download.mimeType) {
+                    download = download.copy(fileName = resolvedName, mimeType = stream.mimeType)
                     repository.update(download)
                 }
             } else if (total <= 0L) {
@@ -285,10 +290,10 @@ class DownloadManagerEngine(
 
             destination.target.use { target ->
                 when {
-                    hls != null -> {
+                    stream != null -> {
                         finalTotal = assembler.assemble(
                             download = download,
-                            manifest = hls,
+                            manifest = stream,
                             target = target,
                             fresh = destination.fresh,
                         )
@@ -402,6 +407,18 @@ class DownloadManagerEngine(
         } finally {
             call.cancel()
         }
+    }
+
+    private suspend fun resolveDash(url: String): StreamManifest = withContext(Dispatchers.IO) {
+        val result = DashParser.parse(url, fetchPlaylistText(url))
+        StreamManifest(
+            variants = result.variants,
+            selectedVariant = result.selected,
+            segments = result.segments,
+            initSegment = result.initSegment,
+            mimeType = result.mimeType,
+            extension = result.extension,
+        )
     }
 
     private suspend fun runSegments(

@@ -1,7 +1,5 @@
 package com.hackneyed.hekza.downloader.stream
 
-import java.net.URI
-
 sealed interface HlsPlaylist {
     data class Master(val variants: List<StreamVariant>) : HlsPlaylist
 
@@ -169,13 +167,7 @@ object HlsPlaylistParser {
     }
 
     /** Resolves a possibly relative playlist URI against the playlist URL. */
-    fun resolve(base: String, relative: String): String {
-        if (relative.startsWith("http://", true) || relative.startsWith("https://", true)) {
-            return relative
-        }
-        return runCatching { URI(base).resolve(relative).toString() }
-            .getOrElse { base.substringBeforeLast('/') + "/" + relative.trimStart('/') }
-    }
+    fun resolve(base: String, relative: String): String = resolveUrl(base, relative)
 
     private fun parseByteRange(value: String): Pair<Long, Long?> {
         val length = value.substringBefore('@').trim().toLongOrNull() ?: 0L

@@ -5,6 +5,16 @@ import java.io.IOException
 /** A playlist/segment manifest that cannot be downloaded as-is. */
 class UnsupportedStreamException(message: String) : IOException(message)
 
+/** Resolves a possibly relative URL against a base URL. */
+fun resolveUrl(base: String, relative: String): String {
+    if (relative.isBlank()) return base
+    if (relative.startsWith("http://", true) || relative.startsWith("https://", true)) {
+        return relative
+    }
+    return runCatching { java.net.URI(base).resolve(relative).toString() }
+        .getOrElse { base.substringBeforeLast('/') + "/" + relative.trimStart('/') }
+}
+
 data class StreamKey(
     val method: String,
     val uri: String,
