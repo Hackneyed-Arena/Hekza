@@ -76,6 +76,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hackneyed.hekza.browser.BrowserController
 import com.hackneyed.hekza.browser.BrowserViewModel
 import com.hackneyed.hekza.browser.FileChooserHost
+import com.hackneyed.hekza.browser.FullscreenState
 import com.hackneyed.hekza.browser.JsDialog
 import com.hackneyed.hekza.browser.JsDialogState
 import com.hackneyed.hekza.browser.JsDialogType
@@ -89,6 +90,7 @@ import com.hackneyed.hekza.util.Format
 @Composable
 fun BrowserScreen(
     onGet: (SniffedLink) -> Unit,
+    fullscreen: FullscreenState,
     modifier: Modifier = Modifier,
 ) {
     val session: BrowserViewModel = viewModel()
@@ -157,6 +159,7 @@ fun BrowserScreen(
                 sniffer = sniffer,
                 jsDialogs = jsDialogs,
                 fileChooser = fileChooser,
+                fullscreen = fullscreen,
                 restoredState = session.webViewState,
                 onSaveSessionState = { bundle ->
                     session.address = address

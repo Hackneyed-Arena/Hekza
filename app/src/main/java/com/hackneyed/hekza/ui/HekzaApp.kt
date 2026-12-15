@@ -15,11 +15,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hackneyed.hekza.browser.FullscreenState
 import com.hackneyed.hekza.browser.SniffSource
 import com.hackneyed.hekza.browser.SniffedLink
 import com.hackneyed.hekza.downloader.DownloadFiles
 import com.hackneyed.hekza.ui.components.AboutDialog
 import com.hackneyed.hekza.ui.components.FloatingNavWithFab
+import com.hackneyed.hekza.ui.components.FullscreenWebContent
 import com.hackneyed.hekza.ui.screens.BrowserScreen
 import com.hackneyed.hekza.ui.screens.FilesScreen
 import com.hackneyed.hekza.ui.screens.SettingsScreen
@@ -32,6 +34,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
     var showAbout by remember { mutableStateOf(false) }
     var showAddLink by remember { mutableStateOf(false) }
     var confirmLink by remember { mutableStateOf<SniffedLink?>(null) }
+    val fullscreen = remember { FullscreenState() }
 
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val aggregateSpeed by viewModel.aggregateSpeed.collectAsStateWithLifecycle()
@@ -62,6 +65,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                         viewModel.clearProbe()
                         confirmLink = link
                     },
+                    fullscreen = fullscreen,
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -83,6 +87,10 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
+    }
+
+    fullscreen.view?.let { view ->
+        FullscreenWebContent(view = view, onExit = { fullscreen.exit() })
     }
 
     if (showAddLink) {

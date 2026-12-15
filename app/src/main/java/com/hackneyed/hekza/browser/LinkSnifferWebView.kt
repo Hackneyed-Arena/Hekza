@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.os.Message
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -203,6 +204,7 @@ fun LinkSnifferWebView(
     sniffer: LinkSnifferState,
     jsDialogs: JsDialogState,
     fileChooser: FileChooserHost,
+    fullscreen: FullscreenState,
     restoredState: Bundle? = null,
     onSaveSessionState: ((Bundle) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -231,6 +233,18 @@ fun LinkSnifferWebView(
                 }
 
                 webChromeClient = object : WebChromeClient() {
+                    override fun onShowCustomView(
+                        view: View?,
+                        callback: CustomViewCallback?,
+                    ) {
+                        if (view == null || callback == null) return
+                        fullscreen.show(view, callback)
+                    }
+
+                    override fun onHideCustomView() {
+                        fullscreen.hide()
+                    }
+
                     override fun onCreateWindow(
                         view: WebView?,
                         isDialog: Boolean,
