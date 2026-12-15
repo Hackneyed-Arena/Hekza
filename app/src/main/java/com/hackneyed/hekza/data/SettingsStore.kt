@@ -9,19 +9,26 @@ import kotlinx.coroutines.flow.update
 /**
  * A destination folder.
  *
- * [uri] == null means one of the app's built-in presets rooted at the app's
- * external files directory (no storage permission needed). Otherwise [uri] is
- * a persisted SAF tree URI and [path] is only a display label.
+ * - [uri] == null: one of the app's built-in presets rooted at app storage.
+ * - [uri] starts with [MEDIASTORE_URI]: the public system Downloads
+ *   collection via MediaStore (no permission required).
+ * - anything else: a persisted SAF tree URI.
  */
 data class FolderRef(
     val uri: String? = null,
     val path: String = "/Download",
 ) {
-    val isTree: Boolean get() = uri != null
+    val isTree: Boolean get() = uri != null && !isMediaStore
+
+    val isMediaStore: Boolean get() = uri?.startsWith(MEDIASTORE_URI) == true
+
+    companion object {
+        const val MEDIASTORE_URI = "mediastore://downloads"
+    }
 }
 
 data class AppSettings(
-    val defaultFolder: FolderRef = FolderRef(),
+    val defaultFolder: FolderRef = FolderRef(FolderRef.MEDIASTORE_URI, "/Download"),
     val segments: Int = 8,
     val wifiOnly: Boolean = false,
 )
@@ -33,14 +40,22 @@ class SettingsStore(context: Context) {
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
-    private fun read(): AppSettings = AppSettings(
-        defaultFolder = FolderRef(
-            uri = prefs.getString(KEY_FOLDER_URI, null),
-            path = prefs.getString(KEY_FOLDER_PATH, "/Download") ?: "/Download",
-        ),
-        segments = prefs.getInt(KEY_SEGMENTS, 8).coerceIn(1, 32),
-        wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY, false),
-    )
+    private fun read(): AppSettings {
+        val storedUri = prefs.getString(KEY_FOLDER_URI, null)
+        val storedPath = prefs.getString(KEY_FOLDER_PATH, "/Download") ?: "/Download"
+        // Older builds stored "/Download" as app storage; that preset now maps
+        // to the public Downloads collection.
+        val folder = if (storedUri == null && storedPath in DOWNLOAD_PATHS) {
+            FolderRef(FolderRef.MEDIASTORE_URI, storedPath)
+        } else {
+            FolderRef(storedUri, storedPath)
+        }
+        return AppSettings(
+            defaultFolder = folder,
+            segments = prefs.getInt(KEY_SEGMENTS, 8).coerceIn(1, 32),
+            wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY, false),
+        )
+    }
 
     fun setDefaultFolder(folder: FolderRef) {
         prefs.edit()
@@ -67,11 +82,18 @@ class SettingsStore(context: Context) {
         private const val KEY_SEGMENTS = "segments"
         private const val KEY_WIFI_ONLY = "wifi_only"
 
+        private val DOWNLOAD_PATHS = setOf("/Download", "/Download/Media", "/Download/APKs")
+
+        /** Quick destination presets shown in the pickers. */
         val PRESET_FOLDERS = listOf(
-            "/Download",
-            "/Download/Media",
-            "/Download/APKs",
-            "/Documents",
+            FolderRef(FolderRef.MEDIASTORE_URI, "/Download"),
+            FolderRef(FolderRef.MEDIASTORE_URI, "/Download/Media"),
+            FolderRef(FolderRef.MEDIASTORE_URI, "/Download/APKs"),
+            FolderRef(null, "/Documents"),
         )
+
+        /** Maps an auto-suggested path (by file type) to its preset. */
+        fun presetFor(path: String): FolderRef =
+            PRESET_FOLDERS.firstOrNull { it.path == path } ?: FolderRef(null, path)
     }
 }

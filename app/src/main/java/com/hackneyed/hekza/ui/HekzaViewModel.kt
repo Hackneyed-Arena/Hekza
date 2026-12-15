@@ -123,6 +123,9 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
         ) {
             engine.pause(download.id)
         }
+        if (download.statusEnum != DownloadStatus.COMPLETED) {
+            DownloadFiles.discard(getApplication(), download.targetUri)
+        }
         viewModelScope.launch { repository.delete(download.id) }
     }
 

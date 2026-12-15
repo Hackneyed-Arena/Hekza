@@ -1,13 +1,17 @@
 package com.hackneyed.hekza.downloader
 
 import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import com.hackneyed.hekza.data.DownloadEntity
+import com.hackneyed.hekza.data.FolderRef
 import java.io.File
 import java.io.IOException
 import java.net.URLDecoder
@@ -17,32 +21,99 @@ object DownloadFiles {
     fun open(context: Context, download: DownloadEntity): DownloadDestination {
         val fileName = sanitizeFileName(download.fileName)
         val mime = download.mimeType.ifBlank { guessMimeType(fileName) }
+        val folderUri = download.folderUri?.let(Uri::parse)
 
-        val treeUri = download.folderUri?.let(Uri::parse)
-        if (treeUri == null) {
-            val base = context.getExternalFilesDir(null) ?: context.filesDir
-            val folder = File(base, download.folderPath.trim('/').ifBlank { "Download" })
-            if (!folder.exists() && !folder.mkdirs()) {
-                throw IOException("Unable to create ${folder.absolutePath}")
-            }
-            // Only reuse a path we created earlier (stored on the record).
-            // Anything else may belong to another app or an earlier download,
-            // so reserve a fresh, unique name instead of overwriting it.
-            val stored = download.targetUri?.let(::File)
-            val file = if (stored != null && stored.exists()) {
-                stored
-            } else {
-                reserveUniqueFile(folder, fileName)
-            }
-            val fresh = file.length() == 0L
-            return DownloadDestination(
-                target = FileTarget(file),
-                targetUri = file.absolutePath,
-                resolvedFileName = file.name,
-                fresh = fresh,
-            )
+        return when {
+            folderUri == null -> openAppStorage(context, download, fileName)
+            folderUri.toString().startsWith(FolderRef.MEDIASTORE_URI) ->
+                openMediaStore(context, download, fileName, mime)
+
+            else -> openSaf(context, download, folderUri, fileName, mime)
+        }
+    }
+
+    private fun openAppStorage(
+        context: Context,
+        download: DownloadEntity,
+        fileName: String,
+    ): DownloadDestination {
+        val base = context.getExternalFilesDir(null) ?: context.filesDir
+        val folder = File(base, download.folderPath.trim('/').ifBlank { "Download" })
+        if (!folder.exists() && !folder.mkdirs()) {
+            throw IOException("Unable to create ${folder.absolutePath}")
+        }
+        // Only reuse a path we created earlier (stored on the record).
+        // Anything else may belong to another app or an earlier download,
+        // so reserve a fresh, unique name instead of overwriting it.
+        val stored = download.targetUri?.let(::File)
+        val file = if (stored != null && stored.exists()) {
+            stored
+        } else {
+            reserveUniqueFile(folder, fileName)
+        }
+        return DownloadDestination(
+            target = FileTarget(file),
+            targetUri = file.absolutePath,
+            resolvedFileName = file.name,
+            fresh = file.length() == 0L,
+        )
+    }
+
+    /**
+     * Public Downloads folder through MediaStore. No storage permission is
+     * needed and the file only becomes visible to other apps once the engine
+     * calls [publish] after a successful download.
+     */
+    private fun openMediaStore(
+        context: Context,
+        download: DownloadEntity,
+        fileName: String,
+        mime: String,
+    ): DownloadDestination {
+        val resolver = context.contentResolver
+        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+
+        var documentUri: Uri? = download.targetUri
+            ?.takeIf { it.startsWith(ContentResolver.SCHEME_CONTENT) }
+            ?.let(Uri::parse)
+        var descriptor: ParcelFileDescriptor? = documentUri?.let {
+            runCatching { resolver.openFileDescriptor(it, "rw") }.getOrNull()
         }
 
+        val fresh = descriptor == null
+        var resolvedFileName = fileName
+        if (descriptor == null) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, mime)
+                put(MediaStore.Downloads.RELATIVE_PATH, mediaStoreRelativePath(download.folderPath))
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val created = resolver.insert(collection, values)
+                ?: throw IOException("Unable to create the file in Downloads")
+            documentUri = created
+            descriptor = resolver.openFileDescriptor(created, "rw")
+                ?: throw IOException("Unable to write to Downloads")
+            // MediaStore appends " (1)" itself when the name is taken.
+            resolvedFileName = queryDisplayName(resolver, created) ?: fileName
+        }
+
+        val output = ParcelFileDescriptor.AutoCloseOutputStream(descriptor)
+        return DownloadDestination(
+            target = SafTarget(descriptor, output.channel),
+            targetUri = documentUri.toString(),
+            resolvedFileName = resolvedFileName,
+            fresh = fresh,
+        )
+    }
+
+    private fun openSaf(
+        context: Context,
+        download: DownloadEntity,
+        treeUri: Uri,
+        fileName: String,
+        mime: String,
+    ): DownloadDestination {
         val resolver = context.contentResolver
         var documentUri: Uri? = download.targetUri
             ?.takeIf { it.startsWith(ContentResolver.SCHEME_CONTENT) }
@@ -71,6 +142,31 @@ object DownloadFiles {
             resolvedFileName = resolvedFileName,
             fresh = fresh,
         )
+    }
+
+    private fun mediaStoreRelativePath(folderPath: String): String {
+        val trimmed = folderPath.trim('/').ifBlank { Environment.DIRECTORY_DOWNLOADS }
+        val relative = if (trimmed.startsWith(Environment.DIRECTORY_DOWNLOADS)) {
+            trimmed
+        } else {
+            "${Environment.DIRECTORY_DOWNLOADS}/$trimmed"
+        }
+        return relative.trimEnd('/') + "/"
+    }
+
+    /** Makes a finished MediaStore download visible to other apps. */
+    fun publish(context: Context, targetUri: String?) {
+        val uri = targetUri?.let(Uri::parse) ?: return
+        if (uri.authority != MediaStore.AUTHORITY) return
+        val values = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+        runCatching { context.contentResolver.update(uri, values, null, null) }
+    }
+
+    /** Removes an unfinished MediaStore entry (for example on row delete). */
+    fun discard(context: Context, targetUri: String?) {
+        val uri = targetUri?.let(Uri::parse) ?: return
+        if (uri.authority != MediaStore.AUTHORITY) return
+        runCatching { context.contentResolver.delete(uri, null, null) }
     }
 
     /**

@@ -73,7 +73,7 @@ fun DownloadConfirmSheet(
         mutableStateOf(DownloadFiles.sanitizeFileName(link.fileName))
     }
     var folder by remember(link.url) {
-        mutableStateOf(FolderRef(uri = null, path = visual.suggestedFolder))
+        mutableStateOf(SettingsStore.presetFor(visual.suggestedFolder))
     }
     var folderExpanded by remember { mutableStateOf(false) }
 
@@ -178,17 +178,17 @@ fun DownloadConfirmSheet(
                     expanded = folderExpanded,
                     onDismissRequest = { folderExpanded = false },
                 ) {
-                    SettingsStore.PRESET_FOLDERS.forEach { path ->
+                    SettingsStore.PRESET_FOLDERS.forEach { preset ->
                         DropdownMenuItem(
-                            text = { Text(path) },
+                            text = { Text(preset.path) },
                             leadingIcon = { Icon(Icons.Rounded.Folder, null) },
                             onClick = {
-                                folder = FolderRef(uri = null, path = path)
+                                folder = preset
                                 folderExpanded = false
                             },
                         )
                     }
-                    if (settings.defaultFolder.uri != null) {
+                    if (settings.defaultFolder.isTree) {
                         DropdownMenuItem(
                             text = { Text("Default · ${settings.defaultFolder.path}") },
                             leadingIcon = { Icon(Icons.Rounded.Folder, null) },

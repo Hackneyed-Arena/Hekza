@@ -128,13 +128,13 @@ fun SettingsScreen(
                             expanded = folderMenu,
                             onDismissRequest = { folderMenu = false },
                         ) {
-                            SettingsStore.PRESET_FOLDERS.forEach { path ->
+                            SettingsStore.PRESET_FOLDERS.forEach { preset ->
                                 DropdownMenuItem(
-                                    text = { Text(path) },
+                                    text = { Text(preset.path) },
                                     leadingIcon = { Icon(Icons.Rounded.Folder, null) },
                                     onClick = {
                                         folderMenu = false
-                                        onFolderChange(FolderRef(uri = null, path = path))
+                                        onFolderChange(preset)
                                     },
                                 )
                             }
@@ -231,8 +231,8 @@ fun SettingsScreen(
             }
 
             Text(
-                text = "Folder presets are stored in Hekza's app storage. " +
-                    "Pick a folder to save anywhere on the device.",
+                text = "Presets under /Download are saved to the system Downloads folder. " +
+                    "Pick a folder to save anywhere else.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp),

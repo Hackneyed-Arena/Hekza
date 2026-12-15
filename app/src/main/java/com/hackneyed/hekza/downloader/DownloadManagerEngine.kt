@@ -305,7 +305,11 @@ class DownloadManagerEngine(
             withContext(NonCancellable) {
                 speeds.update { it - id }
                 when {
-                    completed -> repository.markCompleted(id, finalTotal)
+                    completed -> {
+                        DownloadFiles.publish(context, download.targetUri)
+                        repository.markCompleted(id, finalTotal)
+                    }
+
                     failed != null -> repository.setStatusIfRunning(
                         id,
                         DownloadStatus.FAILED,
