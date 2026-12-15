@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Bundle
 import android.view.ViewGroup
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -59,6 +60,13 @@ class BrowserController {
 
     fun reload() {
         webView?.reload()
+    }
+
+    /** Saves the back/forward list and current page for later restoration. */
+    fun saveState(into: Bundle): Boolean {
+        val view = webView ?: return false
+        view.saveState(into)
+        return true
     }
 
     internal fun bind(view: WebView) {
@@ -194,6 +202,8 @@ fun LinkSnifferWebView(
     sniffer: LinkSnifferState,
     jsDialogs: JsDialogState,
     fileChooser: FileChooserHost,
+    restoredState: Bundle? = null,
+    onSaveSessionState: ((Bundle) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     AndroidView(
@@ -335,11 +345,17 @@ fun LinkSnifferWebView(
                     sniffer.offerDownload(url, contentDisposition, mimeType, contentLength)
                 }
 
+                // Restore a previous session (tab switch or rotation).
+                restoredState?.let(::restoreState)
+
                 controller.bind(this)
             }
         },
         onRelease = { view ->
             fileChooser.cancel()
+            val bundle = Bundle()
+            view.saveState(bundle)
+            onSaveSessionState?.invoke(bundle)
             controller.unbind()
             view.stopLoading()
             view.loadUrl("about:blank")

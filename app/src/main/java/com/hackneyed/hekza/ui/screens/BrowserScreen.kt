@@ -1,6 +1,7 @@
 package com.hackneyed.hekza.ui.screens
 
 import android.net.Uri
+import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Public
@@ -51,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -69,7 +72,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hackneyed.hekza.browser.BrowserController
+import com.hackneyed.hekza.browser.BrowserViewModel
 import com.hackneyed.hekza.browser.FileChooserHost
 import com.hackneyed.hekza.browser.JsDialog
 import com.hackneyed.hekza.browser.JsDialogState
@@ -86,6 +91,7 @@ fun BrowserScreen(
     onGet: (SniffedLink) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val session: BrowserViewModel = viewModel()
     val controller = remember { BrowserController() }
     val sniffer = remember { LinkSnifferState() }
     val jsDialogs = remember { JsDialogState() }
@@ -100,14 +106,20 @@ fun BrowserScreen(
     }
     val links by sniffer.links.collectAsStateWithLifecycle()
 
-    var address by rememberSaveable { mutableStateOf("") }
-    var hasPage by rememberSaveable { mutableStateOf(false) }
+    var address by remember { mutableStateOf(session.address) }
+    var hasPage by remember { mutableStateOf(session.hasPage) }
     var addressFocused by remember { mutableStateOf(false) }
     var showSnifferSheet by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(controller.currentUrl, addressFocused) {
         if (!addressFocused && controller.currentUrl.isNotBlank()) {
             address = controller.currentUrl
+        }
+    }
+
+    LaunchedEffect(controller.currentUrl, hasPage) {
+        if (hasPage && controller.currentUrl.startsWith("http")) {
+            session.recordVisit(controller.currentUrl)
         }
     }
 
@@ -145,11 +157,18 @@ fun BrowserScreen(
                 sniffer = sniffer,
                 jsDialogs = jsDialogs,
                 fileChooser = fileChooser,
+                restoredState = session.webViewState,
+                onSaveSessionState = { bundle ->
+                    session.address = address
+                    session.hasPage = hasPage
+                    session.webViewState = bundle
+                },
                 modifier = Modifier.fillMaxSize(),
             )
 
             if (!hasPage) {
                 StartPage(
+                    recentPages = session.recentPages,
                     onOpen = { url -> navigate(url) },
                     modifier = Modifier
                         .fillMaxSize()
@@ -350,7 +369,11 @@ private fun SnifferBanner(count: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun StartPage(onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun StartPage(
+    recentPages: List<String>,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
@@ -387,6 +410,58 @@ private fun StartPage(onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
                 modifier = Modifier.weight(1f),
                 onClick = { onOpen("https://github.com/AuroraOSS/AuroraStore/releases") },
             )
+        }
+
+        if (recentPages.isNotEmpty()) {
+            Text(
+                text = "RECENT",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                recentPages.forEach { url ->
+                    Surface(
+                        onClick = { onOpen(url) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.History,
+                                null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = pageTitle(url),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = pageHost(url),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                Icons.Rounded.ChevronRight,
+                                null,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         Surface(
@@ -575,8 +650,7 @@ private fun SniffedLinkRow(link: SniffedLink, onGet: () -> Unit) {
     }
 }
 
-private fun normalizeAddress(input: String): String {
-    val trimmed = input.trim()
+private fun normalizeAddress(input: String): String {    val trimmed = input.trim()
     if (trimmed.isEmpty()) return ""
     if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
     if (!trimmed.contains(' ') && (trimmed.contains('.') || trimmed.startsWith("localhost"))) {
@@ -584,3 +658,10 @@ private fun normalizeAddress(input: String): String {
     }
     return "https://www.google.com/search?q=" + Uri.encode(trimmed)
 }
+
+private fun pageTitle(url: String): String {
+    val parsed = Uri.parse(url)
+    return parsed.lastPathSegment?.takeIf { it.isNotBlank() } ?: parsed.host ?: url
+}
+
+private fun pageHost(url: String): String = Uri.parse(url).host ?: url
