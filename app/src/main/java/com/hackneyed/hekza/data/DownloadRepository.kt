@@ -20,6 +20,9 @@ class DownloadRepository(private val dao: DownloadDao) {
 
     suspend fun insert(download: DownloadEntity): Long = dao.insert(download)
 
+    suspend fun countByNameAndFolder(fileName: String, folderPath: String): Int =
+        dao.countByNameAndFolder(fileName, folderPath)
+
     suspend fun update(download: DownloadEntity) =
         dao.update(download.copy(updatedAt = System.currentTimeMillis()))
 

@@ -68,6 +68,8 @@ fun FilesScreen(
     downloads: List<DownloadEntity>,
     aggregateSpeed: Long,
     onToggle: (DownloadEntity) -> Unit,
+    onOpen: (DownloadEntity) -> Unit,
+    onDelete: (DownloadEntity) -> Unit,
     onPauseAll: () -> Unit,
     onResumeAll: () -> Unit,
     onAbout: () -> Unit,
@@ -267,6 +269,8 @@ fun FilesScreen(
                     DownloadRow(
                         download = download,
                         onToggle = { onToggle(download) },
+                        onOpen = { onOpen(download) },
+                        onDelete = { onDelete(download) },
                     )
                 }
             }

@@ -1,6 +1,7 @@
 package com.hackneyed.hekza.downloader
 
 import android.app.Service
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
@@ -44,7 +45,16 @@ class DownloadService : Service() {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when {
+            // Sticky restart after the process was killed: resume whatever the
+            // database still marks as running.
+            intent == null -> ServiceLocator.engine.resumeInterrupted()
+            intent.action == ACTION_PAUSE_ALL -> ServiceLocator.engine.pauseAll()
+            intent.action == ACTION_RESUME_ALL -> ServiceLocator.engine.resumeAll()
+        }
+        return START_STICKY
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -54,6 +64,9 @@ class DownloadService : Service() {
     }
 
     companion object {
+        const val ACTION_PAUSE_ALL = "com.hackneyed.hekza.action.PAUSE_ALL"
+        const val ACTION_RESUME_ALL = "com.hackneyed.hekza.action.RESUME_ALL"
+
         fun start(context: Context) {
             runCatching {
                 ContextCompat.startForegroundService(
@@ -66,5 +79,19 @@ class DownloadService : Service() {
         fun stop(context: Context) {
             runCatching { context.stopService(Intent(context, DownloadService::class.java)) }
         }
+
+        fun pauseAllIntent(context: Context): PendingIntent = PendingIntent.getService(
+            context,
+            1,
+            Intent(context, DownloadService::class.java).setAction(ACTION_PAUSE_ALL),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        fun resumeAllIntent(context: Context): PendingIntent = PendingIntent.getService(
+            context,
+            2,
+            Intent(context, DownloadService::class.java).setAction(ACTION_RESUME_ALL),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 }

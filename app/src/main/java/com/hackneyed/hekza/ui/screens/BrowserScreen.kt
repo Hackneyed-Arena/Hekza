@@ -43,8 +43,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,6 +67,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hackneyed.hekza.browser.BrowserController
+import com.hackneyed.hekza.browser.JsDialog
+import com.hackneyed.hekza.browser.JsDialogState
+import com.hackneyed.hekza.browser.JsDialogType
 import com.hackneyed.hekza.browser.LinkSnifferState
 import com.hackneyed.hekza.browser.LinkSnifferWebView
 import com.hackneyed.hekza.browser.SniffedLink
@@ -78,6 +84,7 @@ fun BrowserScreen(
 ) {
     val controller = remember { BrowserController() }
     val sniffer = remember { LinkSnifferState() }
+    val jsDialogs = remember { JsDialogState() }
     val links by sniffer.links.collectAsStateWithLifecycle()
 
     var address by rememberSaveable { mutableStateOf("") }
@@ -123,6 +130,7 @@ fun BrowserScreen(
             LinkSnifferWebView(
                 controller = controller,
                 sniffer = sniffer,
+                jsDialogs = jsDialogs,
                 modifier = Modifier.fillMaxSize(),
             )
 
@@ -156,6 +164,48 @@ fun BrowserScreen(
             onDismiss = { showSnifferSheet = false },
         )
     }
+
+    jsDialogs.current?.let { dialog ->
+        JsDialogDialog(
+            dialog = dialog,
+            onResult = { confirmed, value -> jsDialogs.dismiss(confirmed, value) },
+        )
+    }
+}
+
+@Composable
+private fun JsDialogDialog(
+    dialog: JsDialog,
+    onResult: (confirmed: Boolean, promptValue: String?) -> Unit,
+) {
+    var promptValue by remember(dialog) { mutableStateOf(dialog.defaultValue) }
+    AlertDialog(
+        onDismissRequest = { onResult(false, null) },
+        title = { Text("This page says") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(dialog.message)
+                if (dialog.type == JsDialogType.PROMPT) {
+                    OutlinedTextField(
+                        value = promptValue,
+                        onValueChange = { promptValue = it },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onResult(true, promptValue) }) { Text("OK") }
+        },
+        dismissButton = if (dialog.type != JsDialogType.ALERT) {
+            {
+                TextButton(onClick = { onResult(false, null) }) { Text("Cancel") }
+            }
+        } else {
+            null
+        },
+    )
 }
 
 @Composable

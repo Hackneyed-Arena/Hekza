@@ -57,8 +57,9 @@ class DownloadNotifier(private val context: Context) {
         val indeterminate = total <= 0L
         val max = 1000
         val progress = if (indeterminate) 0 else ((done * max) / total).toInt().coerceIn(0, max)
+        val hasActive = running.any { it.statusEnum == DownloadStatus.ACTIVE }
 
-        return NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_download)
             .setContentTitle(title)
             .setContentText(text)
@@ -69,7 +70,22 @@ class DownloadNotifier(private val context: Context) {
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setProgress(max, progress, indeterminate)
             .setContentIntent(contentIntent())
-            .build()
+
+        if (running.isNotEmpty()) {
+            builder.addAction(
+                NotificationCompat.Action(
+                    if (hasActive) R.drawable.ic_notif_pause else R.drawable.ic_notif_play,
+                    if (hasActive) "Pause all" else "Resume all",
+                    if (hasActive) {
+                        DownloadService.pauseAllIntent(context)
+                    } else {
+                        DownloadService.resumeAllIntent(context)
+                    },
+                ),
+            )
+        }
+
+        return builder.build()
     }
 
     fun update(running: List<DownloadEntity>, speed: Long) {

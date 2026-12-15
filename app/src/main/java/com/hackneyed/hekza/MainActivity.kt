@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import com.hackneyed.hekza.di.ServiceLocator
 import com.hackneyed.hekza.ui.HekzaApp
 import com.hackneyed.hekza.ui.theme.HekzaTheme
 
@@ -27,5 +28,6 @@ class MainActivity : ComponentActivity() {
                 HekzaApp()
             }
         }
+        ServiceLocator.engine.resumeInterrupted()
     }
 }

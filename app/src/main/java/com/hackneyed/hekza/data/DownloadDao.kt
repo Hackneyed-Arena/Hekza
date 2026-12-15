@@ -23,6 +23,9 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads WHERE status IN ('QUEUED','ACTIVE','PAUSED')")
     suspend fun getUnfinished(): List<DownloadEntity>
 
+    @Query("SELECT COUNT(*) FROM downloads WHERE fileName = :fileName AND folderPath = :folderPath")
+    suspend fun countByNameAndFolder(fileName: String, folderPath: String): Int
+
     @Insert
     suspend fun insert(entity: DownloadEntity): Long
 

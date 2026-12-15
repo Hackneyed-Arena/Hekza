@@ -9,6 +9,8 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -93,6 +95,37 @@ class BrowserController {
 }
 
 /**
+ * Bridges JavaScript alert/confirm/prompt calls to a Compose dialog. Each
+ * callback must be resolved exactly once, so the state clears before invoking.
+ */
+enum class JsDialogType { ALERT, CONFIRM, PROMPT }
+
+data class JsDialog(
+    val type: JsDialogType,
+    val message: String,
+    val defaultValue: String = "",
+    val onConfirm: (String?) -> Unit,
+    val onCancel: () -> Unit,
+)
+
+@Stable
+class JsDialogState {
+    var current by mutableStateOf<JsDialog?>(null)
+        private set
+
+    fun show(dialog: JsDialog) {
+        current?.onCancel()
+        current = dialog
+    }
+
+    fun dismiss(confirmed: Boolean, promptValue: String? = null) {
+        val dialog = current ?: return
+        current = null
+        if (confirmed) dialog.onConfirm(promptValue) else dialog.onCancel()
+    }
+}
+
+/**
  * WebView wired for three-layer automatic download detection:
  *  1. `setDownloadListener` for direct binary/attachment downloads.
  *  2. `shouldInterceptRequest` for media/archive URLs requested by the page.
@@ -103,6 +136,7 @@ class BrowserController {
 fun LinkSnifferWebView(
     controller: BrowserController,
     sniffer: LinkSnifferState,
+    jsDialogs: JsDialogState,
     modifier: Modifier = Modifier,
 ) {
     AndroidView(
@@ -133,6 +167,59 @@ fun LinkSnifferWebView(
 
                     override fun onReceivedTitle(view: WebView?, title: String?) {
                         controller.onTitleChanged(title)
+                    }
+
+                    override fun onJsAlert(
+                        view: WebView?,
+                        url: String?,
+                        message: String?,
+                        result: JsResult?,
+                    ): Boolean {
+                        jsDialogs.show(
+                            JsDialog(
+                                type = JsDialogType.ALERT,
+                                message = message.orEmpty(),
+                                onConfirm = { result?.confirm() },
+                                onCancel = { result?.confirm() },
+                            ),
+                        )
+                        return true
+                    }
+
+                    override fun onJsConfirm(
+                        view: WebView?,
+                        url: String?,
+                        message: String?,
+                        result: JsResult?,
+                    ): Boolean {
+                        jsDialogs.show(
+                            JsDialog(
+                                type = JsDialogType.CONFIRM,
+                                message = message.orEmpty(),
+                                onConfirm = { result?.confirm() },
+                                onCancel = { result?.cancel() },
+                            ),
+                        )
+                        return true
+                    }
+
+                    override fun onJsPrompt(
+                        view: WebView?,
+                        url: String?,
+                        message: String?,
+                        defaultValue: String?,
+                        result: JsPromptResult?,
+                    ): Boolean {
+                        jsDialogs.show(
+                            JsDialog(
+                                type = JsDialogType.PROMPT,
+                                message = message.orEmpty(),
+                                defaultValue = defaultValue.orEmpty(),
+                                onConfirm = { value -> result?.confirm(value.orEmpty()) },
+                                onCancel = { result?.cancel() },
+                            ),
+                        )
+                        return true
                     }
                 }
 

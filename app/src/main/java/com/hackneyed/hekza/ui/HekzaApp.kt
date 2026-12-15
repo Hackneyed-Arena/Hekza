@@ -49,6 +49,8 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     downloads = downloads,
                     aggregateSpeed = aggregateSpeed,
                     onToggle = viewModel::toggle,
+                    onOpen = viewModel::open,
+                    onDelete = viewModel::delete,
                     onPauseAll = viewModel::pauseAll,
                     onResumeAll = viewModel::resumeAll,
                     onAbout = { showAbout = true },

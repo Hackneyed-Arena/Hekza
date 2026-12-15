@@ -1,6 +1,7 @@
 package com.hackneyed.hekza.ui
 
 import android.app.Application
+import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.hackneyed.hekza.browser.SniffedLink
@@ -10,6 +11,7 @@ import com.hackneyed.hekza.data.DownloadStatus
 import com.hackneyed.hekza.data.FolderRef
 import com.hackneyed.hekza.di.ServiceLocator
 import com.hackneyed.hekza.downloader.DownloadFiles
+import com.hackneyed.hekza.downloader.DownloadOpener
 import com.hackneyed.hekza.downloader.ProbeResult
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,7 +53,10 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun enqueue(link: SniffedLink, fileName: String, folder: FolderRef) {
         viewModelScope.launch {
-            val sanitized = DownloadFiles.sanitizeFileName(fileName)
+            val sanitized = uniqueFileName(
+                base = DownloadFiles.sanitizeFileName(fileName),
+                folderPath = folder.path,
+            )
             val id = repository.insert(
                 DownloadEntity(
                     url = link.url,
@@ -65,6 +70,23 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
                 ),
             )
             engine.start(id)
+        }
+    }
+
+    /** Avoids two queue entries (and their files) sharing one name. */
+    private suspend fun uniqueFileName(base: String, folderPath: String): String {
+        if (repository.countByNameAndFolder(base, folderPath) == 0) return base
+        val stem = base.substringBeforeLast('.').ifBlank { base }
+        val extension = base.substringAfterLast('.', "")
+        var index = 1
+        while (true) {
+            val candidate = if (extension.isBlank()) {
+                "$stem ($index)"
+            } else {
+                "$stem ($index).$extension"
+            }
+            if (repository.countByNameAndFolder(candidate, folderPath) == 0) return candidate
+            index++
         }
     }
 
@@ -82,9 +104,34 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resumeAll() = engine.resumeAll()
 
+    fun open(download: DownloadEntity) {
+        val context = getApplication<Application>()
+        val intent = DownloadOpener.intentFor(context, download)
+        if (intent == null) {
+            Toast.makeText(context, "File is not available", Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching { context.startActivity(intent) }
+            .onFailure {
+                Toast.makeText(context, "No app can open this file", Toast.LENGTH_SHORT).show()
+            }
+    }
+
+    fun delete(download: DownloadEntity) {
+        if (download.statusEnum == DownloadStatus.ACTIVE ||
+            download.statusEnum == DownloadStatus.QUEUED
+        ) {
+            engine.pause(download.id)
+        }
+        viewModelScope.launch { repository.delete(download.id) }
+    }
+
     fun setSegments(segments: Int) = settingsStore.setSegments(segments)
 
-    fun setWifiOnly(enabled: Boolean) = settingsStore.setWifiOnly(enabled)
+    fun setWifiOnly(enabled: Boolean) {
+        settingsStore.setWifiOnly(enabled)
+        if (!enabled) engine.retryWaitingForWifi()
+    }
 
     fun setDefaultFolder(folder: FolderRef) = settingsStore.setDefaultFolder(folder)
 }

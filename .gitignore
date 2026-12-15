@@ -8,3 +8,8 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Release signing (see keystore.properties.example)
+keystore.properties
+*.jks
+*.keystore

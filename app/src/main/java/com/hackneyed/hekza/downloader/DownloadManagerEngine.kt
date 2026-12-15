@@ -2,6 +2,7 @@ package com.hackneyed.hekza.downloader
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
 import com.hackneyed.hekza.data.DownloadRepository
@@ -67,6 +68,47 @@ class DownloadManagerEngine(
     private val jobs = ConcurrentHashMap<Long, Job>()
 
     private val speeds = MutableStateFlow<Map<Long, Long>>(emptyMap())
+
+    init {
+        runCatching {
+            context.getSystemService(ConnectivityManager::class.java)
+                ?.registerDefaultNetworkCallback(
+                    object : ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: Network) {
+                            if (!settings.settings.value.wifiOnly || isUnmetered()) {
+                                scope.launch { retryWaitingForWifiInternal() }
+                            }
+                        }
+                    },
+                )
+        }
+    }
+
+    /** Resume downloads that were parked because Wi-Fi only was enabled. */
+    fun retryWaitingForWifi() {
+        scope.launch { retryWaitingForWifiInternal() }
+    }
+
+    private suspend fun retryWaitingForWifiInternal() {
+        repository.getUnfinished()
+            .filter {
+                it.statusEnum == DownloadStatus.PAUSED &&
+                    it.errorMessage == WAITING_FOR_WIFI
+            }
+            .forEach { start(it.id) }
+    }
+
+    /**
+     * Resume downloads that the database still marks as running (sticky
+     * service restart or app relaunch after the process was killed).
+     */
+    fun resumeInterrupted() {
+        scope.launch {
+            repository.getUnfinished()
+                .filter { it.statusEnum == DownloadStatus.ACTIVE }
+                .forEach { start(it.id) }
+        }
+    }
 
     val aggregateSpeed: StateFlow<Long> = speeds
         .map { entries -> entries.values.sum() }
@@ -180,7 +222,7 @@ class DownloadManagerEngine(
         if (download.statusEnum == DownloadStatus.COMPLETED) return
 
         if (settings.settings.value.wifiOnly && !isUnmetered()) {
-            repository.setStatusIfRunning(id, DownloadStatus.PAUSED, "Waiting for Wi-Fi")
+            repository.setStatusIfRunning(id, DownloadStatus.PAUSED, WAITING_FOR_WIFI)
             return
         }
 
@@ -424,5 +466,6 @@ class DownloadManagerEngine(
 
     companion object {
         private const val BUFFER_SIZE = 64 * 1024
+        const val WAITING_FOR_WIFI = "Waiting for Wi-Fi"
     }
 }
