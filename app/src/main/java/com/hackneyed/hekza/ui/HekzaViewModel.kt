@@ -14,6 +14,7 @@ import com.hackneyed.hekza.downloader.DownloadFiles
 import com.hackneyed.hekza.downloader.DownloadOpener
 import com.hackneyed.hekza.downloader.ProbeResult
 import kotlinx.coroutines.Job
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -129,6 +130,7 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
         } else if (download.statusEnum != DownloadStatus.COMPLETED) {
             DownloadFiles.discard(context, download.targetUri)
         }
+        File(context.cacheDir, "stream_${download.id}").deleteRecursively()
         viewModelScope.launch { repository.delete(download.id) }
     }
 

@@ -38,6 +38,9 @@ data class StreamVariant(
 /**
  * Normalized stream description produced by the HLS/DASH parsers and consumed
  * by [StreamAssembler].
+ *
+ * DASH commonly delivers video and audio as separate adaptation sets, so a
+ * manifest can carry a second segment list for the audio track.
  */
 data class StreamManifest(
     val variants: List<StreamVariant> = emptyList(),
@@ -46,7 +49,13 @@ data class StreamManifest(
     val initSegment: StreamSegment? = null,
     val mimeType: String,
     val extension: String,
+    val audioSegments: List<StreamSegment> = emptyList(),
+    val audioInitSegment: StreamSegment? = null,
+    val audioMimeType: String? = null,
 ) {
     val totalSegments: Int
         get() = segments.size + if (initSegment != null) 1 else 0
+
+    val hasSeparateAudio: Boolean
+        get() = audioSegments.isNotEmpty()
 }

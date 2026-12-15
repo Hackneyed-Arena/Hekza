@@ -11,12 +11,15 @@ data class DashResult(
     val initSegment: StreamSegment?,
     val mimeType: String,
     val extension: String,
+    val audioSegments: List<StreamSegment> = emptyList(),
+    val audioInitSegment: StreamSegment? = null,
+    val audioMimeType: String? = null,
 )
 
 /**
  * Minimal MPEG-DASH parser for static, single-period, non-DRM manifests.
  * Supports SegmentTemplate (with $Number$/$Time$/SegmentTimeline) and
- * SegmentList; the best video representation is selected.
+ * SegmentList, for both the best video and the best audio representation.
  */
 object DashParser {
 
@@ -80,24 +83,91 @@ object DashParser {
         val best = representations.maxByOrNull {
             it.getAttribute("bandwidth").toLongOrNull() ?: 0L
         } ?: representations.first()
-        val bestBandwidth = best.getAttribute("bandwidth").toLongOrNull() ?: 0L
         val bestBase = resolveUrl(adaptationBase, firstChildText(best, "BaseURL").orEmpty())
-        val bestId = best.getAttribute("id")
 
         val mimeType = best.getAttribute("mimeType")
             .ifBlank { adaptation.getAttribute("mimeType") }
             .ifBlank { "video/mp4" }
 
-        val template = firstChild(best, "SegmentTemplate")
+        val (initSegment, segments) = buildSegments(
+            period = period,
+            adaptation = adaptation,
+            representation = best,
+            baseUrl = bestBase,
+            durationSeconds = durationSeconds,
+        )
+        if (segments.isEmpty()) throw UnsupportedStreamException("No DASH segments found")
+
+        // DASH usually ships audio as its own adaptation set. Grab the best
+        // audio representation too so the assembler can mux both tracks.
+        val audioAdaptation = adaptations.firstOrNull {
+            it !== adaptation && (
+                it.getAttribute("contentType").equals("audio", true) ||
+                    it.getAttribute("mimeType").startsWith("audio", true)
+                )
+        }
+        var audioInitSegment: StreamSegment? = null
+        var audioSegments: List<StreamSegment> = emptyList()
+        var audioMimeType: String? = null
+        if (audioAdaptation != null) {
+            val audioBase = resolveUrl(
+                periodBase,
+                firstChildText(audioAdaptation, "BaseURL").orEmpty(),
+            )
+            val audioRepresentations = children(audioAdaptation, "Representation")
+            val bestAudio = audioRepresentations.maxByOrNull {
+                it.getAttribute("bandwidth").toLongOrNull() ?: 0L
+            }
+            if (bestAudio != null) {
+                val bestAudioBase = resolveUrl(
+                    audioBase,
+                    firstChildText(bestAudio, "BaseURL").orEmpty(),
+                )
+                val (audioInit, audioList) = buildSegments(
+                    period = period,
+                    adaptation = audioAdaptation,
+                    representation = bestAudio,
+                    baseUrl = bestAudioBase,
+                    durationSeconds = durationSeconds,
+                )
+                audioInitSegment = audioInit
+                audioSegments = audioList
+                audioMimeType = bestAudio.getAttribute("mimeType")
+                    .ifBlank { audioAdaptation.getAttribute("mimeType") }
+                    .ifBlank { "audio/mp4" }
+            }
+        }
+
+        return DashResult(
+            variants = variants,
+            selected = variants.maxByOrNull { it.bandwidth },
+            segments = segments,
+            initSegment = initSegment,
+            mimeType = mimeType,
+            extension = extensionFor(mimeType),
+            audioSegments = audioSegments,
+            audioInitSegment = audioInitSegment,
+            audioMimeType = audioMimeType,
+        )
+    }
+
+    private fun buildSegments(
+        period: Element,
+        adaptation: Element,
+        representation: Element,
+        baseUrl: String,
+        durationSeconds: Double,
+    ): Pair<StreamSegment?, List<StreamSegment>> {
+        val representationId = representation.getAttribute("id")
+        val bandwidth = representation.getAttribute("bandwidth").toLongOrNull() ?: 0L
+
+        val template = firstChild(representation, "SegmentTemplate")
             ?: firstChild(adaptation, "SegmentTemplate")
             ?: firstChild(period, "SegmentTemplate")
 
-        val segmentList = firstChild(best, "SegmentList")
+        val segmentList = firstChild(representation, "SegmentList")
             ?: firstChild(adaptation, "SegmentList")
             ?: firstChild(period, "SegmentList")
-
-        val initSegment: StreamSegment?
-        val segments: List<StreamSegment>
 
         if (template != null) {
             val timescale = template.getAttribute("timescale").toLongOrNull() ?: 1L
@@ -107,17 +177,17 @@ object DashParser {
                 ?: throw UnsupportedStreamException("Unsupported DASH segment template")
 
             val initTemplate = template.getAttribute("initialization").takeIf { it.isNotBlank() }
-            initSegment = initTemplate?.let {
+            val initSegment = initTemplate?.let {
                 StreamSegment(
                     url = resolveUrl(
-                        bestBase,
-                        expandTemplate(it, bestId, bestBandwidth, startNumber, 0L),
+                        baseUrl,
+                        expandTemplate(it, representationId, bandwidth, startNumber, 0L),
                     ),
                 )
             }
 
             val timeline = firstChild(template, "SegmentTimeline")
-            segments = if (timeline != null) {
+            val segments = if (timeline != null) {
                 val times = mutableListOf<Long>()
                 var time = 0L
                 for (entry in children(timeline, "S")) {
@@ -132,11 +202,11 @@ object DashParser {
                 times.mapIndexed { index, segmentTime ->
                     StreamSegment(
                         url = resolveUrl(
-                            bestBase,
+                            baseUrl,
                             expandTemplate(
                                 mediaTemplate,
-                                bestId,
-                                bestBandwidth,
+                                representationId,
+                                bandwidth,
                                 startNumber + index,
                                 segmentTime,
                             ),
@@ -155,11 +225,11 @@ object DashParser {
                 (0 until count).map { index ->
                     StreamSegment(
                         url = resolveUrl(
-                            bestBase,
+                            baseUrl,
                             expandTemplate(
                                 mediaTemplate,
-                                bestId,
-                                bestBandwidth,
+                                representationId,
+                                bandwidth,
                                 startNumber + index,
                                 index * segmentDuration,
                             ),
@@ -167,44 +237,31 @@ object DashParser {
                     )
                 }
             }
-        } else if (segmentList != null) {
-            initSegment = firstChild(segmentList, "Initialization")?.let { init ->
+            return initSegment to segments
+        }
+
+        if (segmentList != null) {
+            val initSegment = firstChild(segmentList, "Initialization")?.let { init ->
                 init.getAttribute("sourceURL").takeIf { it.isNotBlank() }?.let {
-                    StreamSegment(url = resolveUrl(bestBase, it))
+                    StreamSegment(url = resolveUrl(baseUrl, it))
                 }
             }
-            segments = children(segmentList, "SegmentURL").mapNotNull { segment ->
+            val segments = children(segmentList, "SegmentURL").mapNotNull { segment ->
                 segment.getAttribute("media").takeIf { it.isNotBlank() }?.let { media ->
+                    val mediaRange = segment.getAttribute("mediaRange")
+                    val start = mediaRange.substringBefore('-').toLongOrNull()
+                    val end = mediaRange.substringAfter('-', "").toLongOrNull()
                     StreamSegment(
-                        url = resolveUrl(bestBase, media),
-                        rangeStart = segment.getAttribute("mediaRange")
-                            .substringBefore('-')
-                            .toLongOrNull(),
-                        rangeLength = segment.getAttribute("mediaRange")
-                            .substringAfter('-', "")
-                            .toLongOrNull()
-                            ?.let { end ->
-                                end - (segment.getAttribute("mediaRange")
-                                    .substringBefore('-')
-                                    .toLongOrNull() ?: 0L) + 1
-                            },
+                        url = resolveUrl(baseUrl, media),
+                        rangeStart = start,
+                        rangeLength = if (start != null && end != null) end - start + 1 else null,
                     )
                 }
             }
-        } else {
-            throw UnsupportedStreamException("Unsupported DASH manifest (no segment list)")
+            return initSegment to segments
         }
 
-        if (segments.isEmpty()) throw UnsupportedStreamException("No DASH segments found")
-
-        return DashResult(
-            variants = variants,
-            selected = variants.maxByOrNull { it.bandwidth },
-            segments = segments,
-            initSegment = initSegment,
-            mimeType = mimeType,
-            extension = extensionFor(mimeType),
-        )
+        throw UnsupportedStreamException("Unsupported DASH manifest (no segment list)")
     }
 
     private fun extensionFor(mimeType: String): String = when {

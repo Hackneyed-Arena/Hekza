@@ -76,7 +76,7 @@ class DownloadManagerEngine(
 
     private val speeds = MutableStateFlow<Map<Long, Long>>(emptyMap())
 
-    private val assembler = StreamAssembler(client, repository, speeds)
+    private val assembler = StreamAssembler(client, repository, speeds, context.cacheDir)
 
     init {
         runCatching {
@@ -291,12 +291,21 @@ class DownloadManagerEngine(
             destination.target.use { target ->
                 when {
                     stream != null -> {
-                        finalTotal = assembler.assemble(
-                            download = download,
-                            manifest = stream,
-                            target = target,
-                            fresh = destination.fresh,
-                        )
+                        finalTotal = if (stream.hasSeparateAudio) {
+                            assembler.assembleMuxed(
+                                download = download,
+                                manifest = stream,
+                                target = target,
+                                fresh = destination.fresh,
+                            )
+                        } else {
+                            assembler.assemble(
+                                download = download,
+                                manifest = stream,
+                                target = target,
+                                fresh = destination.fresh,
+                            )
+                        }
                     }
 
                     total > 0L && supportsRanges -> {
@@ -418,6 +427,9 @@ class DownloadManagerEngine(
             initSegment = result.initSegment,
             mimeType = result.mimeType,
             extension = result.extension,
+            audioSegments = result.audioSegments,
+            audioInitSegment = result.audioInitSegment,
+            audioMimeType = result.audioMimeType,
         )
     }
 

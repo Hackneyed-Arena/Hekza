@@ -55,6 +55,14 @@ class DashParserTest {
             "https://cdn.example.com/stream/video/720/seg-00008.m4s",
             result.segments.last().url,
         )
+
+        // The separate audio adaptation set is picked up for muxing.
+        assertEquals("audio/mp4", result.audioMimeType)
+        assertEquals(8, result.audioSegments.size)
+        assertEquals(
+            "https://cdn.example.com/stream/video/audio/init.mp4",
+            result.audioInitSegment!!.url,
+        )
     }
 
     @Test
