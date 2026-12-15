@@ -107,9 +107,18 @@ fun DownloadConfirmSheet(
         else -> -1L
     }
     val mime = probe?.mimeType?.takeIf { it.isNotBlank() } ?: link.mimeType
+    val streamLabel = when {
+        link.url.substringBefore('?').endsWith(".m3u8", ignoreCase = true) -> "HLS stream"
+        link.url.substringBefore('?').endsWith(".mpd", ignoreCase = true) -> "DASH stream"
+        else -> null
+    }
     val meta = buildList {
         add(visual.kindLabel)
-        add(if (size > 0) Format.bytes(size) else "Size unknown")
+        if (streamLabel != null) {
+            add(streamLabel)
+        } else {
+            add(if (size > 0) Format.bytes(size) else "Size unknown")
+        }
         mime.takeIf { it.isNotBlank() }?.let(::add)
     }.joinToString(" · ")
 

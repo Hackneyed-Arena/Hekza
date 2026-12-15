@@ -1,0 +1,42 @@
+package com.hackneyed.hekza.downloader.stream
+
+import java.io.IOException
+
+/** A playlist/segment manifest that cannot be downloaded as-is. */
+class UnsupportedStreamException(message: String) : IOException(message)
+
+data class StreamKey(
+    val method: String,
+    val uri: String,
+    val iv: ByteArray? = null,
+)
+
+data class StreamSegment(
+    val url: String,
+    val rangeStart: Long? = null,
+    val rangeLength: Long? = null,
+    val key: StreamKey? = null,
+)
+
+data class StreamVariant(
+    val url: String,
+    val bandwidth: Long = 0L,
+    val resolution: String? = null,
+    val name: String? = null,
+)
+
+/**
+ * Normalized stream description produced by the HLS/DASH parsers and consumed
+ * by [StreamAssembler].
+ */
+data class StreamManifest(
+    val variants: List<StreamVariant> = emptyList(),
+    val selectedVariant: StreamVariant? = null,
+    val segments: List<StreamSegment>,
+    val initSegment: StreamSegment? = null,
+    val mimeType: String,
+    val extension: String,
+) {
+    val totalSegments: Int
+        get() = segments.size + if (initSegment != null) 1 else 0
+}

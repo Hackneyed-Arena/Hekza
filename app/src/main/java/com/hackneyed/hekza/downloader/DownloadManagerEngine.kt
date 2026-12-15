@@ -8,6 +8,12 @@ import android.os.SystemClock
 import com.hackneyed.hekza.data.DownloadRepository
 import com.hackneyed.hekza.data.DownloadStatus
 import com.hackneyed.hekza.data.SettingsStore
+import com.hackneyed.hekza.downloader.stream.HlsPlaylist
+import com.hackneyed.hekza.downloader.stream.HlsPlaylistParser
+import com.hackneyed.hekza.downloader.stream.StreamAssembler
+import com.hackneyed.hekza.downloader.stream.StreamManifest
+import com.hackneyed.hekza.downloader.stream.StreamVariant
+import com.hackneyed.hekza.downloader.stream.UnsupportedStreamException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -68,6 +74,8 @@ class DownloadManagerEngine(
     private val jobs = ConcurrentHashMap<Long, Job>()
 
     private val speeds = MutableStateFlow<Map<Long, Long>>(emptyMap())
+
+    private val assembler = StreamAssembler(client, repository, speeds)
 
     init {
         runCatching {
@@ -218,8 +226,8 @@ class DownloadManagerEngine(
     }
 
     private suspend fun runDownload(id: Long) {
-        var download = repository.get(id) ?: return
-        if (download.statusEnum == DownloadStatus.COMPLETED) return
+        val initial = repository.get(id) ?: return
+        if (initial.statusEnum == DownloadStatus.COMPLETED) return
 
         if (settings.settings.value.wifiOnly && !isUnmetered()) {
             repository.setStatusIfRunning(id, DownloadStatus.PAUSED, WAITING_FOR_WIFI)
@@ -228,70 +236,98 @@ class DownloadManagerEngine(
 
         repository.activate(id)
 
-        var total = download.totalBytes
-        var mime = download.mimeType
-        var supportsRanges = true
-        if (total <= 0L) {
-            val probe = probe(download.url)
-            total = probe.contentLength
-            if (mime.isBlank()) mime = probe.mimeType.orEmpty()
-            supportsRanges = probe.supportsRanges
-            if (total != download.totalBytes || mime != download.mimeType) {
-                download = download.copy(totalBytes = total, mimeType = mime)
-                repository.update(download)
-            }
-        }
-
-        val destination = DownloadFiles.open(context, download)
-        if (download.targetUri != destination.targetUri ||
-            download.fileName != destination.resolvedFileName
-        ) {
-            download = download.copy(
-                targetUri = destination.targetUri,
-                fileName = destination.resolvedFileName,
-            )
-            repository.setTarget(id, destination.targetUri, destination.resolvedFileName)
-        }
-
+        var download = initial
         var completed = false
         var failed: Exception? = null
-        var finalTotal = total
+        var finalTotal = download.totalBytes
+        var targetUri: String? = download.targetUri
 
         try {
-            destination.target.use { target ->
-                if (total > 0L && supportsRanges) {
-                    try {
-                        val plan = SegmentPlan.restore(
-                            serialized = download.segmentState,
-                            totalBytes = total,
-                            targetSize = target.size,
-                            fresh = destination.fresh,
-                        ) ?: SegmentPlan.create(total, settings.settings.value.segments)
+            // Stream manifests are resolved before the destination is created:
+            // the container type decides the final file name and MIME type.
+            val hls = if (HlsPlaylistParser.isHls(download.url, download.mimeType)) {
+                resolveHls(download.url)
+            } else {
+                null
+            }
 
-                        runSegments(
-                            id = id,
-                            url = download.url,
+            var total = download.totalBytes
+            var supportsRanges = true
+            if (hls != null) {
+                val baseName = download.fileName.substringBeforeLast('.', download.fileName)
+                val resolvedName = "$baseName.${hls.extension}"
+                if (resolvedName != download.fileName || hls.mimeType != download.mimeType) {
+                    download = download.copy(fileName = resolvedName, mimeType = hls.mimeType)
+                    repository.update(download)
+                }
+            } else if (total <= 0L) {
+                val probe = probe(download.url)
+                total = probe.contentLength
+                val mime = download.mimeType.ifBlank { probe.mimeType.orEmpty() }
+                supportsRanges = probe.supportsRanges
+                if (total != download.totalBytes || mime != download.mimeType) {
+                    download = download.copy(totalBytes = total, mimeType = mime)
+                    repository.update(download)
+                }
+            }
+
+            val destination = DownloadFiles.open(context, download)
+            targetUri = destination.targetUri
+            if (download.targetUri != destination.targetUri ||
+                download.fileName != destination.resolvedFileName
+            ) {
+                download = download.copy(
+                    targetUri = destination.targetUri,
+                    fileName = destination.resolvedFileName,
+                )
+                repository.setTarget(id, destination.targetUri, destination.resolvedFileName)
+            }
+
+            destination.target.use { target ->
+                when {
+                    hls != null -> {
+                        finalTotal = assembler.assemble(
+                            download = download,
+                            manifest = hls,
                             target = target,
-                            plan = plan,
-                            total = total,
-                            allowFullResponse = plan.segments.size == 1 && plan.totalDone() == 0L,
+                            fresh = destination.fresh,
                         )
-                        finalTotal = total
-                    } catch (_: RangeNotSupportedException) {
-                        target.truncate(0)
-                        val plan = SegmentPlan.create(total, 1)
-                        runSegments(
-                            id = id,
-                            url = download.url,
-                            target = target,
-                            plan = plan,
-                            total = total,
-                            allowFullResponse = true,
-                        )
-                        finalTotal = total
                     }
-                } else {
-                    finalTotal = runSingleStream(id, download.url, target, total)
+
+                    total > 0L && supportsRanges -> {
+                        try {
+                            val plan = SegmentPlan.restore(
+                                serialized = download.segmentState,
+                                totalBytes = total,
+                                targetSize = target.size,
+                                fresh = destination.fresh,
+                            ) ?: SegmentPlan.create(total, settings.settings.value.segments)
+
+                            runSegments(
+                                id = id,
+                                url = download.url,
+                                target = target,
+                                plan = plan,
+                                total = total,
+                                allowFullResponse = plan.segments.size == 1 && plan.totalDone() == 0L,
+                            )
+                            finalTotal = total
+                        } catch (_: RangeNotSupportedException) {
+                            target.truncate(0)
+                            val plan = SegmentPlan.create(total, 1)
+                            runSegments(
+                                id = id,
+                                url = download.url,
+                                target = target,
+                                plan = plan,
+                                total = total,
+                                allowFullResponse = true,
+                            )
+                            finalTotal = total
+                        }
+                    }
+
+                    else -> finalTotal = runSingleStream(id, download.url, target, total)
                 }
                 runCatching { target.flush() }
             }
@@ -306,7 +342,7 @@ class DownloadManagerEngine(
                 speeds.update { it - id }
                 when {
                     completed -> {
-                        DownloadFiles.publish(context, download.targetUri)
+                        DownloadFiles.publish(context, targetUri)
                         repository.markCompleted(id, finalTotal)
                     }
 
@@ -319,6 +355,52 @@ class DownloadManagerEngine(
                     else -> repository.setStatusIfRunning(id, DownloadStatus.PAUSED)
                 }
             }
+        }
+    }
+
+    /**
+     * Resolves a master playlist down to a media playlist and picks the
+     * highest-bandwidth variant.
+     */
+    private suspend fun resolveHls(url: String): StreamManifest = withContext(Dispatchers.IO) {
+        var playlistUrl = url
+        var content = fetchPlaylistText(playlistUrl)
+        var variants: List<StreamVariant> = emptyList()
+        var selected: StreamVariant? = null
+
+        var playlist = HlsPlaylistParser.parse(playlistUrl, content)
+        if (playlist is HlsPlaylist.Master) {
+            variants = playlist.variants
+            val best = variants.maxByOrNull { it.bandwidth } ?: variants.first()
+            selected = best
+            playlistUrl = best.url
+            content = fetchPlaylistText(playlistUrl)
+            playlist = HlsPlaylistParser.parse(playlistUrl, content)
+        }
+
+        val media = playlist as? HlsPlaylist.Media
+            ?: throw UnsupportedStreamException("Unsupported HLS playlist")
+        if (media.isLive) throw UnsupportedStreamException("Live streams are not supported yet")
+
+        StreamManifest(
+            variants = variants,
+            selectedVariant = selected,
+            segments = media.segments,
+            initSegment = media.initSegment,
+            mimeType = if (media.isFmp4) "video/mp4" else "video/mp2t",
+            extension = if (media.isFmp4) "mp4" else "ts",
+        )
+    }
+
+    private fun fetchPlaylistText(url: String): String {
+        val call = client.newCall(Request.Builder().url(url).build())
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code} for playlist")
+                return response.body?.string() ?: throw IOException("Empty playlist")
+            }
+        } finally {
+            call.cancel()
         }
     }
 

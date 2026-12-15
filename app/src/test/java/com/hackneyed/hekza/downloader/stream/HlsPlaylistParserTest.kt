@@ -1,0 +1,151 @@
+package com.hackneyed.hekza.downloader.stream
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HlsPlaylistParserTest {
+
+    private val masterUrl = "https://cdn.example.com/hls/master.m3u8"
+
+    @Test
+    fun parsesMasterVariantsAndResolvesRelativeUrls() {
+        val playlist = HlsPlaylistParser.parse(
+            masterUrl,
+            """
+            #EXTM3U
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,NAME="360"
+            360/index.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1280x720,NAME="720"
+            https://cdn.example.com/hls/720/index.m3u8
+            """.trimIndent(),
+        )
+
+        val master = playlist as HlsPlaylist.Master
+        assertEquals(2, master.variants.size)
+        assertEquals("https://cdn.example.com/hls/360/index.m3u8", master.variants[0].url)
+        assertEquals(800_000L, master.variants[0].bandwidth)
+        assertEquals("1280x720", master.variants[1].resolution)
+        assertEquals(2_400_000L, master.variants[1].bandwidth)
+    }
+
+    @Test
+    fun parsesMediaPlaylistWithInitKeyAndByteRanges() {
+        val playlist = HlsPlaylistParser.parse(
+            "https://cdn.example.com/hls/720/index.m3u8",
+            """
+            #EXTM3U
+            #EXT-X-VERSION:7
+            #EXT-X-MEDIA-SEQUENCE:10
+            #EXT-X-MAP:URI="init.mp4",BYTERANGE="1200@0"
+            #EXT-X-KEY:METHOD=AES-128,URI="key.bin"
+            #EXTINF:9.0,
+            seg0.m4s
+            #EXT-X-BYTERANGE:5000@1200
+            #EXTINF:9.0,
+            seg0.m4s
+            #EXTINF:9.0,
+            https://other.example.com/seg2.m4s
+            #EXT-X-ENDLIST
+            """.trimIndent(),
+        )
+
+        val media = playlist as HlsPlaylist.Media
+        assertEquals(3, media.segments.size)
+        assertFalse(media.isLive)
+        assertTrue(media.isFmp4)
+
+        val init = media.initSegment!!
+        assertEquals("https://cdn.example.com/hls/720/init.mp4", init.url)
+        assertEquals(0L, init.rangeStart)
+        assertEquals(1200L, init.rangeLength)
+
+        val first = media.segments[0]
+        assertEquals("https://cdn.example.com/hls/720/seg0.m4s", first.url)
+        assertNull(first.rangeStart)
+        assertEquals("https://cdn.example.com/hls/720/key.bin", first.key!!.uri)
+
+        // IV is derived from the media sequence number.
+        val iv = first.key!!.iv!!
+        assertEquals(16, iv.size)
+        assertEquals(10, iv[15].toInt())
+
+        val second = media.segments[1]
+        assertEquals(1200L, second.rangeStart)
+        assertEquals(5000L, second.rangeLength)
+
+        // Different host, no range.
+        assertNull(media.segments[2].rangeStart)
+    }
+
+    @Test
+    fun parsesExplicitIv() {
+        val media = HlsPlaylistParser.parse(
+            "https://cdn.example.com/index.m3u8",
+            """
+            #EXTM3U
+            #EXT-X-KEY:METHOD=AES-128,URI="key.bin",IV=0x0102030405060708090a0b0c0d0e0f10
+            #EXTINF:4,
+            seg.ts
+            #EXT-X-ENDLIST
+            """.trimIndent(),
+        ) as HlsPlaylist.Media
+
+        assertEquals(
+            listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16),
+            media.segments.single().key!!.iv!!.map { it.toInt() },
+        )
+    }
+
+    @Test
+    fun detectsLivePlaylists() {
+        val media = HlsPlaylistParser.parse(
+            "https://cdn.example.com/live.m3u8",
+            """
+            #EXTM3U
+            #EXT-X-TARGETDURATION:6
+            #EXTINF:6,
+            seg1.ts
+            #EXTINF:6,
+            seg2.ts
+            """.trimIndent(),
+        ) as HlsPlaylist.Media
+
+        assertTrue(media.isLive)
+    }
+
+    @Test
+    fun rejectsDrmProtectedStreams() {
+        val playlist = """
+            #EXTM3U
+            #EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://key"
+            #EXTINF:4,
+            seg.ts
+            #EXT-X-ENDLIST
+        """.trimIndent()
+
+        assertThrows(UnsupportedStreamException::class.java) {
+            HlsPlaylistParser.parse("https://cdn.example.com/index.m3u8", playlist)
+        }
+    }
+
+    @Test
+    fun rejectsPlaylistsWithoutSegments() {
+        assertThrows(UnsupportedStreamException::class.java) {
+            HlsPlaylistParser.parse(
+                "https://cdn.example.com/index.m3u8",
+                "#EXTM3U\n#EXT-X-ENDLIST",
+            )
+        }
+    }
+
+    @Test
+    fun detectsHlsUrls() {
+        assertTrue(HlsPlaylistParser.isHls("https://x.dev/a/master.m3u8?token=1"))
+        assertTrue(HlsPlaylistParser.isHls("https://x.dev/stream", "application/vnd.apple.mpegurl"))
+        assertFalse(HlsPlaylistParser.isHls("https://x.dev/a/file.mp4"))
+    }
+}
