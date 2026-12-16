@@ -109,9 +109,11 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -716,6 +718,21 @@ private fun BrowserTopBar(
     onPrint: () -> Unit,
 ) {
     val addressFocus = remember { FocusRequester() }
+    var fieldValue by remember { mutableStateOf(TextFieldValue(address)) }
+    var addressHasFocus by remember { mutableStateOf(false) }
+
+    // Keep the field in sync with external navigation, without disturbing the
+    // user's cursor while they are typing.
+    LaunchedEffect(address) {
+        if (fieldValue.text != address) fieldValue = TextFieldValue(address)
+    }
+
+    LaunchedEffect(addressHasFocus) {
+        if (addressHasFocus) {
+            delay(120)
+            fieldValue = fieldValue.copy(selection = TextRange(0, fieldValue.text.length))
+        }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -752,13 +769,19 @@ private fun BrowserTopBar(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 BasicTextField(
-                    value = address,
-                    onValueChange = onAddressChange,
+                    value = fieldValue,
+                    onValueChange = { value ->
+                        fieldValue = value
+                        onAddressChange(value.text)
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .padding(horizontal = 8.dp, vertical = 10.dp)
                         .focusRequester(addressFocus)
-                        .onFocusChanged { onAddressFocusChange(it.isFocused) },
+                        .onFocusChanged { focusState ->
+                            onAddressFocusChange(focusState.isFocused)
+                            addressHasFocus = focusState.isFocused
+                        },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         color = MaterialTheme.colorScheme.onSurface,
@@ -771,7 +794,7 @@ private fun BrowserTopBar(
                     keyboardActions = KeyboardActions(onGo = { onNavigate() }),
                     decorationBox = { inner ->
                         Box {
-                            if (address.isEmpty()) {
+                            if (fieldValue.text.isEmpty()) {
                                 Text(
                                     text = "Search or enter URL…",
                                     style = MaterialTheme.typography.bodyMedium,
