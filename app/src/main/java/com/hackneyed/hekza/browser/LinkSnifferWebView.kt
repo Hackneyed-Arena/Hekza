@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -35,6 +36,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import java.io.File
+
+private const val DESKTOP_USER_AGENT =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Chrome/131.0.0.0 Safari/537.36"
 
 /**
  * Imperative bridge to the underlying WebView, exposed as Compose state for
@@ -55,6 +60,15 @@ class BrowserController {
     var isLoading by mutableStateOf(false)
         private set
     var progress by mutableFloatStateOf(0f)
+        private set
+
+    var findActive by mutableStateOf(false)
+        private set
+    var findQuery by mutableStateOf("")
+        private set
+    var findCurrent by mutableIntStateOf(0)
+        private set
+    var findTotal by mutableIntStateOf(0)
         private set
 
     fun load(url: String) {
@@ -83,6 +97,48 @@ class BrowserController {
             "document.querySelectorAll('audio,video').forEach(function(m){m.pause()})",
             null,
         )
+    }
+
+    fun startFind() {
+        findActive = true
+        findQuery = ""
+        findCurrent = 0
+        findTotal = 0
+    }
+
+    fun updateFindQuery(query: String) {
+        findQuery = query
+        val view = webView ?: return
+        if (query.isEmpty()) {
+            view.clearMatches()
+            findCurrent = 0
+            findTotal = 0
+        } else {
+            view.findAllAsync(query)
+        }
+    }
+
+    fun findNext(forward: Boolean) {
+        webView?.findNext(forward)
+    }
+
+    fun stopFind() {
+        findActive = false
+        findQuery = ""
+        findCurrent = 0
+        findTotal = 0
+        webView?.clearMatches()
+    }
+
+    internal fun onFindResult(current: Int, total: Int) {
+        findCurrent = current
+        findTotal = total
+    }
+
+    fun applyDesktopMode(enabled: Boolean) {
+        val view = webView ?: return
+        view.settings.userAgentString = if (enabled) DESKTOP_USER_AGENT else null
+        view.reload()
     }
 
     /** Saves the back/forward list and current page for later restoration. */
@@ -349,6 +405,7 @@ fun LinkSnifferWebView(
     fileChooser: FileChooserHost,
     fullscreen: FullscreenState,
     permissionHost: PagePermissionHost,
+    desktopMode: Boolean = false,
     restoredState: Bundle? = null,
     initialUrl: String? = null,
     onSaveSessionState: ((Bundle) -> Unit)? = null,
@@ -377,6 +434,11 @@ fun LinkSnifferWebView(
                     javaScriptCanOpenWindowsAutomatically = true
                     @Suppress("DEPRECATION")
                     setGeolocationEnabled(true)
+                }
+                if (desktopMode) settings.userAgentString = DESKTOP_USER_AGENT
+
+                setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
+                    controller.onFindResult(activeMatchOrdinal, numberOfMatches)
                 }
 
                 webChromeClient = object : WebChromeClient() {

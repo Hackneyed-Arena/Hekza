@@ -27,6 +27,7 @@ class BrowserTab(
     var title by mutableStateOf(title)
     var url by mutableStateOf(url)
     var hasPage by mutableStateOf(hasPage)
+    var desktopMode by mutableStateOf(false)
     var webViewState: Bundle? = null
 }
 
@@ -110,7 +111,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     .put("id", tab.id)
                     .put("title", tab.title)
                     .put("url", tab.url)
-                    .put("hasPage", tab.hasPage),
+                    .put("hasPage", tab.hasPage)
+                    .put("desktop", tab.desktopMode),
             )
         }
         prefs.edit {
@@ -175,7 +177,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 title = json.optString("title", "New tab"),
                 url = json.optString("url", ""),
                 hasPage = json.optBoolean("hasPage", false),
-            )
+            ).apply {
+                desktopMode = json.optBoolean("desktop", false)
+            }
         }
     }.getOrDefault(emptyList())
 

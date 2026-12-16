@@ -38,11 +38,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NorthEast
@@ -78,11 +83,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -236,6 +244,13 @@ fun BrowserScreen(
                 sniffer.reset()
             },
             onHistory = { showHistorySheet = true },
+            onFindInPage = { controller.startFind() },
+            desktopEnabled = tab.desktopMode,
+            onToggleDesktop = {
+                tab.desktopMode = !tab.desktopMode
+                session.persistTabs()
+                controller.applyDesktopMode(tab.desktopMode)
+            },
         )
 
         // Subtle top loading line (2dp).
@@ -254,6 +269,18 @@ fun BrowserScreen(
             }
         }
 
+        if (controller.findActive) {
+            FindInPageBar(
+                query = controller.findQuery,
+                current = controller.findCurrent,
+                total = controller.findTotal,
+                onQueryChange = controller::updateFindQuery,
+                onPrevious = { controller.findNext(false) },
+                onNext = { controller.findNext(true) },
+                onClose = controller::stopFind,
+            )
+        }
+
         Box(modifier = Modifier.weight(1f)) {
             key(tab.id) {
                 LinkSnifferWebView(
@@ -263,6 +290,7 @@ fun BrowserScreen(
                     fileChooser = fileChooser,
                     fullscreen = fullscreen,
                     permissionHost = permissionHost,
+                    desktopMode = tab.desktopMode,
                     restoredState = tab.webViewState,
                     initialUrl = if (tab.webViewState == null) {
                         tab.url.takeIf { tab.hasPage }
@@ -433,6 +461,9 @@ private fun BrowserTopBar(
     onTabsClick: () -> Unit,
     onNewTab: () -> Unit,
     onHistory: () -> Unit,
+    onFindInPage: () -> Unit,
+    desktopEnabled: Boolean,
+    onToggleDesktop: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -588,6 +619,27 @@ private fun BrowserTopBar(
                     onClick = {
                         onMenuExpandedChange(false)
                         onHistory()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Find in page") },
+                    leadingIcon = { Icon(Icons.Rounded.FindInPage, null) },
+                    onClick = {
+                        onMenuExpandedChange(false)
+                        onFindInPage()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Desktop site") },
+                    leadingIcon = { Icon(Icons.Rounded.DesktopWindows, null) },
+                    trailingIcon = if (desktopEnabled) {
+                        { Icon(Icons.Rounded.Check, null) }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        onMenuExpandedChange(false)
+                        onToggleDesktop()
                     },
                 )
             }
@@ -1154,6 +1206,100 @@ private fun AddBookmarkDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
+}
+
+@Composable
+private fun FindInPageBar(
+    query: String,
+    current: Int,
+    total: Int,
+    onQueryChange: (String) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+        keyboard?.show()
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Surface(
+            modifier = Modifier.weight(1f),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 12.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Rounded.Search,
+                    null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp, vertical = 10.dp)
+                        .focusRequester(focusRequester),
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onNext() }),
+                    decorationBox = { inner ->
+                        Box {
+                            if (query.isEmpty()) {
+                                Text(
+                                    text = "Find in page",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            inner()
+                        }
+                    },
+                )
+                Text(
+                    text = if (total > 0) "$current/$total" else "0/0",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        IconButton(onClick = onPrevious, modifier = Modifier.size(32.dp)) {
+            Icon(
+                Icons.Rounded.KeyboardArrowUp,
+                "Previous match",
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        IconButton(onClick = onNext, modifier = Modifier.size(32.dp)) {
+            Icon(
+                Icons.Rounded.KeyboardArrowDown,
+                "Next match",
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+            Icon(Icons.Rounded.Close, "Close find", modifier = Modifier.size(18.dp))
+        }
+    }
 }
 
 private fun normalizeAddress(input: String): String {    val trimmed = input.trim()
