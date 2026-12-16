@@ -664,6 +664,9 @@ fun LinkSnifferWebView(
                                     mimeType,
                                     contentLength,
                                 )
+                                // The popup only existed to reach the file;
+                                // close it instead of leaving a blank sheet.
+                                popupState.close()
                             }
 
                             setOnLongClickListener {
