@@ -155,6 +155,7 @@ fun BrowserScreen(
     popupState: PopupWindowState,
     searchEngine: SearchEngine,
     navExpanded: Boolean = true,
+    adBlockEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val session: BrowserViewModel = viewModel()
@@ -469,6 +470,7 @@ fun BrowserScreen(
                             popupState = popupState,
                             desktopMode = tab.desktopMode,
                             privateMode = tab.privateMode,
+                            adBlockEnabled = adBlockEnabled,
                             blobBridge = blobBridge,
                             restoredState = tab.webViewState,
                             initialUrl = if (tab.webViewState == null) {

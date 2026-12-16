@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -502,6 +503,7 @@ fun LinkSnifferWebView(
     popupState: PopupWindowState,
     desktopMode: Boolean = false,
     privateMode: Boolean = false,
+    adBlockEnabled: Boolean = true,
     blobBridge: BlobDownloadBridge? = null,
     restoredState: Bundle? = null,
     initialUrl: String? = null,
@@ -509,6 +511,8 @@ fun LinkSnifferWebView(
     onLinkLongPress: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    // Read at request time so toggling the setting affects the live WebView.
+    val adBlockEnabledState = rememberUpdatedState(adBlockEnabled)
     AndroidView(
         modifier = modifier,
         factory = { context ->
@@ -606,6 +610,50 @@ fun LinkSnifferWebView(
                             webChromeClient = object : WebChromeClient() {
                                 override fun onCloseWindow(window: WebView?) {
                                     popupState.close()
+                                }
+                            }
+
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldInterceptRequest(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                ): WebResourceResponse? {
+                                    val url = request?.url?.toString()
+                                    if (url != null &&
+                                        !request.isForMainFrame &&
+                                        adBlockEnabledState.value &&
+                                        AdBlocker.isBlockedHost(popupContext, url)
+                                    ) {
+                                        return AdBlocker.emptyResponse()
+                                    }
+                                    return super.shouldInterceptRequest(view, request)
+                                }
+
+                                override fun onPageStarted(
+                                    view: WebView?,
+                                    url: String?,
+                                    favicon: Bitmap?,
+                                ) {
+                                    super.onPageStarted(view, url, favicon)
+                                    // A popup whose main document is an ad is
+                                    // closed instead of showing a blank sheet.
+                                    if (url != null &&
+                                        adBlockEnabledState.value &&
+                                        AdBlocker.isBlockedHost(popupContext, url)
+                                    ) {
+                                        view?.stopLoading()
+                                        popupState.close()
+                                    }
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    super.onPageFinished(view, url)
+                                    if (adBlockEnabledState.value) {
+                                        view?.evaluateJavascript(
+                                            AdBlocker.cosmeticScript(),
+                                            null,
+                                        )
+                                    }
                                 }
                             }
 
@@ -721,8 +769,19 @@ fun LinkSnifferWebView(
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
                         controller.onFinished(url.orEmpty())
+                        if (adBlockEnabledState.value) {
+                            view?.evaluateJavascript(AdBlocker.cosmeticScript(), null)
+                        }
                         if (blobBridge != null) {
                             view?.evaluateJavascript(blobHookScript(), null)
+                        }
+                    }
+
+                    override fun onPageCommitVisible(view: WebView?, url: String?) {
+                        super.onPageCommitVisible(view, url)
+                        // Inject as soon as the DOM exists to avoid an ad flash.
+                        if (adBlockEnabledState.value) {
+                            view?.evaluateJavascript(AdBlocker.cosmeticScript(), null)
                         }
                     }
 
@@ -741,7 +800,18 @@ fun LinkSnifferWebView(
                         view: WebView?,
                         request: WebResourceRequest?,
                     ): WebResourceResponse? {
-                        request?.url?.toString()?.let(sniffer::offerNetwork)
+                        val url = request?.url?.toString()
+                        if (url != null) {
+                            // Drop ad/tracker subresources; the main document
+                            // is always left alone so pages never go blank.
+                            if (!request.isForMainFrame &&
+                                adBlockEnabledState.value &&
+                                AdBlocker.isBlockedHost(context, url)
+                            ) {
+                                return AdBlocker.emptyResponse()
+                            }
+                            sniffer.offerNetwork(url)
+                        }
                         return super.shouldInterceptRequest(view, request)
                     }
 
@@ -750,6 +820,9 @@ fun LinkSnifferWebView(
                         request: WebResourceRequest?,
                     ): Boolean {
                         val url = request?.url?.toString() ?: return false
+                        if (adBlockEnabledState.value && AdBlocker.isBlockedHost(context, url)) {
+                            return true
+                        }
                         // Keep web + about pages inside the WebView, block
                         // intent://, market://, mailto: and friends.
                         return !(url.startsWith("http://") ||

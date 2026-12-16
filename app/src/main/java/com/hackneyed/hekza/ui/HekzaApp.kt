@@ -88,6 +88,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     fullscreen = fullscreen,
                     popupState = popupState,
                     searchEngine = SearchEngine.fromId(settings.searchEngine),
+                    adBlockEnabled = settings.adBlock,
                     navExpanded = navExpanded,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -99,6 +100,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     onWifiOnlyChange = { enabled -> viewModel.setWifiOnly(enabled) },
                     onSpeedLimitChange = { limit -> viewModel.setSpeedLimit(limit) },
                     onSearchEngineChange = { id -> viewModel.setSearchEngine(id) },
+                    onAdBlockChange = viewModel::setAdBlock,
                     onAbout = { showAbout = true },
                     modifier = Modifier.fillMaxSize(),
                 )

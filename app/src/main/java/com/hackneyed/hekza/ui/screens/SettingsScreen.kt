@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -64,6 +65,7 @@ fun SettingsScreen(
     onWifiOnlyChange: (Boolean) -> Unit,
     onSpeedLimitChange: (Long) -> Unit,
     onSearchEngineChange: (String) -> Unit,
+    onAdBlockChange: (Boolean) -> Unit,
     onAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -298,6 +300,24 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    SettingRow(
+                        icon = Icons.Rounded.Block,
+                        title = "Ad blocker",
+                        subtitle = "Block ad and tracker hosts in the browser",
+                        onClick = { onAdBlockChange(!settings.adBlock) },
+                        trailing = {
+                            Switch(
+                                checked = settings.adBlock,
+                                onCheckedChange = onAdBlockChange,
+                            )
+                        },
+                    )
                 }
             }
 

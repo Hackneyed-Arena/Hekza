@@ -157,5 +157,7 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSearchEngine(engineId: String) = settingsStore.setSearchEngine(engineId)
 
+    fun setAdBlock(enabled: Boolean) = settingsStore.setAdBlock(enabled)
+
     fun setDefaultFolder(folder: FolderRef) = settingsStore.setDefaultFolder(folder)
 }

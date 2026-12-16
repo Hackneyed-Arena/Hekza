@@ -33,6 +33,7 @@ data class AppSettings(
     val wifiOnly: Boolean = false,
     val speedLimitBytesPerSec: Long = 0L,
     val searchEngine: String = "google",
+    val adBlock: Boolean = true,
 )
 
 class SettingsStore(context: Context) {
@@ -58,6 +59,7 @@ class SettingsStore(context: Context) {
             wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY, false),
             speedLimitBytesPerSec = prefs.getLong(KEY_SPEED_LIMIT, 0L).coerceAtLeast(0L),
             searchEngine = prefs.getString(KEY_SEARCH_ENGINE, "google") ?: "google",
+            adBlock = prefs.getBoolean(KEY_AD_BLOCK, true),
         )
     }
 
@@ -91,6 +93,11 @@ class SettingsStore(context: Context) {
         _settings.update { it.copy(searchEngine = engineId) }
     }
 
+    fun setAdBlock(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AD_BLOCK, enabled).apply()
+        _settings.update { it.copy(adBlock = enabled) }
+    }
+
     companion object {
         private const val KEY_FOLDER_URI = "default_folder_uri"
         private const val KEY_FOLDER_PATH = "default_folder_path"
@@ -98,6 +105,7 @@ class SettingsStore(context: Context) {
         private const val KEY_WIFI_ONLY = "wifi_only"
         private const val KEY_SPEED_LIMIT = "speed_limit"
         private const val KEY_SEARCH_ENGINE = "search_engine"
+        private const val KEY_AD_BLOCK = "ad_block"
 
         private val DOWNLOAD_PATHS = setOf("/Download", "/Download/Media", "/Download/APKs")
 
