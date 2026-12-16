@@ -9,8 +9,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -191,6 +193,7 @@ fun BrowserScreen(
     var showTabsSheet by rememberSaveable { mutableStateOf(false) }
     var showHistorySheet by rememberSaveable { mutableStateOf(false) }
     var showAddBookmark by rememberSaveable { mutableStateOf(false) }
+    var editingBookmark by remember { mutableStateOf<Bookmark?>(null) }
     var showClearDataDialog by remember { mutableStateOf(false) }
     var suggestions by remember { mutableStateOf<List<AddressSuggestion>>(emptyList()) }
     val focusManager = LocalFocusManager.current
@@ -431,6 +434,7 @@ fun BrowserScreen(
                     recentPages = session.recentPages,
                     onOpen = { url -> navigate(url) },
                     onRemoveBookmark = session::removeBookmark,
+                    onEditBookmark = { editingBookmark = it },
                     onAddBookmark = { showAddBookmark = true },
                     onOpenHistory = { showHistorySheet = true },
                     modifier = Modifier
@@ -493,12 +497,26 @@ fun BrowserScreen(
     }
 
     if (showAddBookmark) {
-        AddBookmarkDialog(
-            onAdd = { title, url ->
+        BookmarkDialog(
+            onSave = { title, url ->
                 session.addBookmark(title, url)
                 showAddBookmark = false
             },
             onDismiss = { showAddBookmark = false },
+        )
+    }
+
+    editingBookmark?.let { bookmark ->
+        BookmarkDialog(
+            dialogTitle = "Edit bookmark",
+            confirmLabel = "Save",
+            initialTitle = bookmark.title,
+            initialUrl = bookmark.url,
+            onSave = { title, url ->
+                session.updateBookmark(bookmark.url, title, url)
+                editingBookmark = null
+            },
+            onDismiss = { editingBookmark = null },
         )
     }
 
@@ -896,6 +914,7 @@ private fun StartPage(
     recentPages: List<String>,
     onOpen: (String) -> Unit,
     onRemoveBookmark: (String) -> Unit,
+    onEditBookmark: (Bookmark) -> Unit,
     onAddBookmark: () -> Unit,
     onOpenHistory: () -> Unit,
     modifier: Modifier = Modifier,
@@ -944,6 +963,7 @@ private fun StartPage(
                             container = bookmarkContainer(rowIndex * 3 + index),
                             onOpen = { onOpen(bookmark.url) },
                             onRemove = { onRemoveBookmark(bookmark.url) },
+                            onEdit = { onEditBookmark(bookmark) },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -1040,20 +1060,23 @@ private fun bookmarkContainer(index: Int): Color = when (index % 3) {
     else -> MaterialTheme.colorScheme.surfaceContainerHigh
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BookmarkTile(
     bookmark: Bookmark,
     container: Color,
     onOpen: () -> Unit,
     onRemove: () -> Unit,
+    onEdit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier) {
         Surface(
-            onClick = onOpen,
             shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(onClick = onOpen, onLongClick = onEdit),
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 14.dp),
@@ -1394,16 +1417,20 @@ private fun HistorySheet(
 }
 
 @Composable
-private fun AddBookmarkDialog(
-    onAdd: (title: String, url: String) -> Unit,
+private fun BookmarkDialog(
+    onSave: (title: String, url: String) -> Unit,
     onDismiss: () -> Unit,
+    dialogTitle: String = "Add bookmark",
+    confirmLabel: String = "Add",
+    initialTitle: String = "",
+    initialUrl: String = "",
 ) {
-    var title by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf(initialTitle) }
+    var url by remember { mutableStateOf(initialUrl) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add bookmark") },
+        title = { Text(dialogTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -1425,10 +1452,10 @@ private fun AddBookmarkDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onAdd(title, url) },
+                onClick = { onSave(title, url) },
                 enabled = url.isNotBlank(),
             ) {
-                Text("Add")
+                Text(confirmLabel)
             }
         },
         dismissButton = {

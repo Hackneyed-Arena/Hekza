@@ -196,6 +196,25 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         persistBookmarks()
     }
 
+    fun updateBookmark(previousUrl: String, title: String, url: String) {
+        if (url.isBlank()) return
+        val normalized = if (url.startsWith("http://") || url.startsWith("https://")) {
+            url
+        } else {
+            "https://$url"
+        }
+        bookmarks = bookmarks
+            .map {
+                if (it.url == previousUrl) {
+                    Bookmark(title.ifBlank { normalized }, normalized)
+                } else {
+                    it
+                }
+            }
+            .distinctBy { it.url }
+        persistBookmarks()
+    }
+
     private fun persistBookmarks() {
         val array = JSONArray()
         bookmarks.forEach { bookmark ->
