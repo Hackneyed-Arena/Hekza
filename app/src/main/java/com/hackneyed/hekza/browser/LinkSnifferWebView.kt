@@ -499,6 +499,7 @@ fun LinkSnifferWebView(
     fileChooser: FileChooserHost,
     fullscreen: FullscreenState,
     permissionHost: PagePermissionHost,
+    popupState: PopupWindowState,
     desktopMode: Boolean = false,
     privateMode: Boolean = false,
     blobBridge: BlobDownloadBridge? = null,
@@ -586,40 +587,39 @@ fun LinkSnifferWebView(
                     ): Boolean {
                         val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
                         val popupContext = view?.context ?: return false
-                        var handled = false
-
-                        fun handOff(url: String?, popup: WebView) {
-                            if (handled || url.isNullOrBlank() || url == "about:blank") return
-                            handled = true
-                            controller.load(url)
-                            popup.post { popup.destroy() }
-                        }
 
                         val popup = WebView(popupContext).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(
-                                    v: WebView?,
-                                    request: WebResourceRequest?,
-                                ): Boolean {
-                                    handOff(request?.url?.toString(), v ?: this@apply)
-                                    return true
-                                }
+                            settings.javaScriptCanOpenWindowsAutomatically = true
+                            settings.setSupportMultipleWindows(true)
+                            settings.mediaPlaybackRequiresUserGesture = false
 
-                                override fun onPageStarted(
-                                    v: WebView?,
-                                    url: String?,
-                                    favicon: Bitmap?,
-                                ) {
-                                    super.onPageStarted(v, url, favicon)
-                                    if (v != null) handOff(url, v)
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onCloseWindow(window: WebView?) {
+                                    popupState.close()
                                 }
+                            }
+
+                            setDownloadListener { url, _, contentDisposition, mimeType, contentLength ->
+                                sniffer.offerDownload(
+                                    url,
+                                    contentDisposition,
+                                    mimeType,
+                                    contentLength,
+                                )
                             }
                         }
 
                         transport.webView = popup
                         resultMsg.sendToTarget()
+                        // Show the real popup WebView, so document.write
+                        // content (not just navigations) is visible.
+                        popupState.show(popup)
                         return true
                     }
 

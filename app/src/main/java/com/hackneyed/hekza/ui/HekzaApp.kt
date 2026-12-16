@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hackneyed.hekza.browser.BrowserViewModel
 import com.hackneyed.hekza.browser.FullscreenState
+import com.hackneyed.hekza.browser.PopupWindowState
 import com.hackneyed.hekza.browser.SniffSource
 import com.hackneyed.hekza.browser.SniffedLink
 import com.hackneyed.hekza.downloader.DownloadFiles
@@ -24,6 +25,7 @@ import com.hackneyed.hekza.ui.components.AboutDialog
 import com.hackneyed.hekza.ui.components.BrowserHistoryPill
 import com.hackneyed.hekza.ui.components.FloatingNavWithFab
 import com.hackneyed.hekza.ui.components.FullscreenWebContent
+import com.hackneyed.hekza.ui.components.PopupWebContent
 import com.hackneyed.hekza.ui.screens.BrowserScreen
 import com.hackneyed.hekza.ui.screens.FilesScreen
 import com.hackneyed.hekza.ui.screens.SettingsScreen
@@ -37,6 +39,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
     var showAddLink by remember { mutableStateOf(false) }
     var confirmLink by remember { mutableStateOf<SniffedLink?>(null) }
     val fullscreen = remember { FullscreenState() }
+    val popupState = remember { PopupWindowState() }
     val browserSession: BrowserViewModel = viewModel()
 
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
@@ -69,6 +72,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                         confirmLink = link
                     },
                     fullscreen = fullscreen,
+                    popupState = popupState,
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -100,6 +104,10 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
 
     fullscreen.view?.let { view ->
         FullscreenWebContent(view = view, onExit = { fullscreen.exit() })
+    }
+
+    popupState.view?.let { view ->
+        PopupWebContent(view = view, onClose = { popupState.close() })
     }
 
     if (showAddLink) {

@@ -119,6 +119,7 @@ import com.hackneyed.hekza.browser.JsDialogType
 import com.hackneyed.hekza.browser.LinkSnifferState
 import com.hackneyed.hekza.browser.LinkSnifferWebView
 import com.hackneyed.hekza.browser.PagePermissionHost
+import com.hackneyed.hekza.browser.PopupWindowState
 import com.hackneyed.hekza.browser.SearchSuggestions
 import com.hackneyed.hekza.browser.SniffedLink
 import com.hackneyed.hekza.browser.SniffSource
@@ -130,6 +131,7 @@ import kotlinx.coroutines.delay
 fun BrowserScreen(
     onGet: (SniffedLink) -> Unit,
     fullscreen: FullscreenState,
+    popupState: PopupWindowState,
     modifier: Modifier = Modifier,
 ) {
     val session: BrowserViewModel = viewModel()
@@ -189,6 +191,10 @@ fun BrowserScreen(
     var suggestions by remember { mutableStateOf<List<AddressSuggestion>>(emptyList()) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+
+    DisposableEffect(Unit) {
+        onDispose { popupState.close() }
+    }
 
     LaunchedEffect(tab.id) { sniffer.reset() }
 
@@ -394,6 +400,7 @@ fun BrowserScreen(
                     fileChooser = fileChooser,
                     fullscreen = fullscreen,
                     permissionHost = permissionHost,
+                    popupState = popupState,
                     desktopMode = tab.desktopMode,
                     privateMode = tab.privateMode,
                     blobBridge = blobBridge,
