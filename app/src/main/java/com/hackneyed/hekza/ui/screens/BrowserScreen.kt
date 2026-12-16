@@ -151,6 +151,7 @@ fun BrowserScreen(
     fullscreen: FullscreenState,
     popupState: PopupWindowState,
     searchEngine: SearchEngine,
+    navExpanded: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val session: BrowserViewModel = viewModel()
@@ -448,7 +449,10 @@ fun BrowserScreen(
         }
 
         Box(modifier = Modifier.weight(1f)) {
-            val pillPad = if (fullscreen == null) 96.dp else 0.dp
+            // Reserve room for the navigation capsule only while it is shown;
+            // when it is tucked away the page uses the whole height.
+            val pillPad = if (fullscreen == null && navExpanded) 96.dp else 0.dp
+            val snifferPad = if (fullscreen == null && !navExpanded) 72.dp else pillPad
             Column(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.weight(1f)) {
                     key(tab.id) {
@@ -482,14 +486,8 @@ fun BrowserScreen(
 
                     if (!hasPage) {
                         StartPage(
-                            bookmarks = session.bookmarks,
-                            recentPages = session.recentPages,
                             searchEngine = searchEngine,
                             onOpen = { url -> navigate(url) },
-                            onRemoveBookmark = session::removeBookmark,
-                            onEditBookmark = { editingBookmark = it },
-                            onAddBookmark = { showAddBookmark = true },
-                            onOpenHistory = { showHistorySheet = true },
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(MaterialTheme.colorScheme.surface),
@@ -507,7 +505,7 @@ fun BrowserScreen(
                     onClick = { showSnifferSheet = true },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = pillPad),
+                        .padding(bottom = snifferPad),
                 )
             }
         }
@@ -1067,50 +1065,19 @@ private fun SnifferPill(count: Int, onClick: () -> Unit, modifier: Modifier = Mo
 
 @Composable
 private fun StartPage(
-    bookmarks: List<Bookmark>,
-    recentPages: List<String>,
     searchEngine: SearchEngine,
     onOpen: (String) -> Unit,
-    onRemoveBookmark: (String) -> Unit,
-    onEditBookmark: (Bookmark) -> Unit,
-    onAddBookmark: () -> Unit,
-    onOpenHistory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+    Box(
+        modifier = modifier.padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Browse & Catch",
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                Text(
-                    text = "3-layer sniffer & WebView session restore",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            FilledTonalButton(
-                onClick = onAddBookmark,
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            ) {
-                Icon(Icons.Rounded.Add, null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Bookmark", style = MaterialTheme.typography.labelMedium)
-            }
-        }
-
         Surface(
+            modifier = Modifier.fillMaxWidth(),
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            onClick = {},
         ) {
             Row(
                 modifier = Modifier
@@ -1165,198 +1132,10 @@ private fun StartPage(
             }
         }
 
-        if (bookmarks.isEmpty()) {
-            Text(
-                text = "No bookmarks yet",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            bookmarks.map { it.folder.trim() }.distinct().forEach { folder ->
-                val items = bookmarks.filter { it.folder.trim() == folder }
-                if (items.isEmpty()) return@forEach
-                Text(
-                    text = folder.ifBlank { "Bookmarks" }.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp),
-                )
-                items.chunked(3).forEach { rowItems ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        rowItems.forEach { bookmark ->
-                            BookmarkTile(
-                                bookmark = bookmark,
-                                container = bookmarkContainer(bookmark.url.hashCode()),
-                                onOpen = { onOpen(bookmark.url) },
-                                onRemove = { onRemoveBookmark(bookmark.url) },
-                                onEdit = { onEditBookmark(bookmark) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        repeat(3 - rowItems.size) {
-                            Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-        }
-
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "RECENT HISTORY",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = onOpenHistory,
-                        contentPadding = PaddingValues(horizontal = 8.dp),
-                    ) {
-                        Text("View all")
-                    }
-                }
-                if (recentPages.isEmpty()) {
-                    Text(
-                        text = "No recent history",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 6.dp),
-                    )
-                } else {
-                    recentPages.take(2).forEachIndexed { index, url ->
-                        if (index > 0) {
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                            )
-                        }
-                        Surface(
-                            onClick = { onOpen(url) },
-                            color = Color.Transparent,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = pageTitle(url),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = url,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Icon(
-                                    Icons.Rounded.NorthEast,
-                                    null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(72.dp))
     }
 }
 
 
-
-@Composable
-private fun bookmarkContainer(index: Int): Color = when (((index % 3) + 3) % 3) {
-    0 -> MaterialTheme.colorScheme.primaryContainer
-    1 -> MaterialTheme.colorScheme.secondaryContainer
-    else -> MaterialTheme.colorScheme.surfaceContainerHigh
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun BookmarkTile(
-    bookmark: Bookmark,
-    container: Color,
-    onOpen: () -> Unit,
-    onRemove: () -> Unit,
-    onEdit: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(modifier = modifier) {
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier
-                .fillMaxWidth()
-                .combinedClickable(onClick = onOpen, onLongClick = onEdit),
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = container,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                ) {
-                    Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Rounded.Bookmark,
-                            null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-                Text(
-                    text = bookmark.title,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
-
-        Surface(
-            onClick = onRemove,
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-            ),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = 4.dp, y = (-4).dp)
-                .size(20.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    Icons.Rounded.Close,
-                    "Remove bookmark",
-                    modifier = Modifier.size(12.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -64,6 +64,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         get() = tabs.firstOrNull { it.id == selectedTabId }
 
     init {
+        // Drop the old seeded shortcut bookmarks on installs that still have them.
+        val kept = bookmarks.filterNot { it in LEGACY_DEFAULT_BOOKMARKS }
+        if (kept.size != bookmarks.size) {
+            bookmarks = kept
+            persistBookmarks()
+        }
         val restored = readTabs()
         if (restored.isEmpty()) {
             tabs += BrowserTab(nextId++, "New tab", "", false)
@@ -255,7 +261,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             .orEmpty()
 
     private fun readBookmarks(): List<Bookmark> {
-        val raw = prefs.getString(KEY_BOOKMARKS, null) ?: return DEFAULT_BOOKMARKS
+        val raw = prefs.getString(KEY_BOOKMARKS, null) ?: return emptyList()
         return runCatching {
             val array = JSONArray(raw)
             (0 until array.length()).map { index ->
@@ -266,7 +272,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     folder = json.optString("folder", ""),
                 )
             }
-        }.getOrDefault(DEFAULT_BOOKMARKS)
+        }.getOrDefault(emptyList())
     }
 
     companion object {
@@ -276,8 +282,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         private const val KEY_BOOKMARKS = "bookmarks"
         private const val MAX_RECENTS = 200
 
-        /** Seed bookmarks for a fresh install (the old quick-access cards). */
-        private val DEFAULT_BOOKMARKS = listOf(
+        /** Shortcuts that used to be seeded on a fresh install. */
+        private val LEGACY_DEFAULT_BOOKMARKS = setOf(
             Bookmark("Android SDK", "https://developer.android.com/studio", "Dev"),
             Bookmark("Open Media", "https://archive.org/details/movies", "Media"),
             Bookmark(
