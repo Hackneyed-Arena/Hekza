@@ -158,6 +158,7 @@ fun BrowserScreen(
     navExpanded: Boolean = true,
     adBlockEnabled: Boolean = true,
     onSettings: () -> Unit = {},
+    visible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val session: BrowserViewModel = viewModel()
@@ -296,7 +297,16 @@ fun BrowserScreen(
         session.persistTabs()
     }
 
-    BackHandler(enabled = controller.findActive || hasPage) {
+    // The browser stays composed (hidden) on other tabs so its WebView never
+    // has to be rebuilt; it must not grab focus or back presses while hidden.
+    LaunchedEffect(visible) {
+        if (!visible) {
+            focusManager.clearFocus()
+            keyboard?.hide()
+        }
+    }
+
+    BackHandler(enabled = visible && (controller.findActive || hasPage)) {
         when {
             controller.findActive -> controller.stopFind()
             controller.canGoBack -> controller.back()

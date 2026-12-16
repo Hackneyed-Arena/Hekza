@@ -3,6 +3,7 @@ package com.hackneyed.hekza.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -15,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hackneyed.hekza.browser.BrowserViewModel
@@ -61,6 +63,37 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
             // back first; otherwise leave Browser/Settings for the Files tab.
             BackHandler(enabled = tab != HekzaTab.FILES) { tab = HekzaTab.FILES }
 
+            // The browser stays composed on every tab so its WebView is warm:
+            // the first switch after launch no longer pays the WebView setup
+            // cost. When another tab is showing it is parked off-screen.
+            val browserVisible = tab == HekzaTab.BROWSER
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (browserVisible) {
+                            Modifier
+                        } else {
+                            Modifier.offset(x = (-10000).dp)
+                        },
+                    ),
+            ) {
+                BrowserScreen(
+                    onGet = { link ->
+                        viewModel.clearProbe()
+                        confirmLink = link
+                    },
+                    fullscreen = fullscreen,
+                    popupState = popupState,
+                    searchEngine = SearchEngine.fromId(settings.searchEngine),
+                    adBlockEnabled = settings.adBlock,
+                    navExpanded = navExpanded,
+                    onSettings = { tab = HekzaTab.SETTINGS },
+                    visible = browserVisible,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
             when (tab) {
                 HekzaTab.FILES -> FilesScreen(
                     downloads = downloads,
@@ -75,19 +108,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                HekzaTab.BROWSER -> BrowserScreen(
-                    onGet = { link ->
-                        viewModel.clearProbe()
-                        confirmLink = link
-                    },
-                    fullscreen = fullscreen,
-                    popupState = popupState,
-                    searchEngine = SearchEngine.fromId(settings.searchEngine),
-                    adBlockEnabled = settings.adBlock,
-                    navExpanded = navExpanded,
-                    onSettings = { tab = HekzaTab.SETTINGS },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                HekzaTab.BROWSER -> Unit
 
                 HekzaTab.SETTINGS -> SettingsScreen(
                     settings = settings,
@@ -125,12 +146,16 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
         }
     }
 
-    fullscreen.view?.let { view ->
-        FullscreenWebContent(view = view, onExit = { fullscreen.exit() })
-    }
+    // The browser stays composed in the background, so only surface its
+    // fullscreen/popup overlays while the browser tab is actually showing.
+    if (tab == HekzaTab.BROWSER) {
+        fullscreen.view?.let { view ->
+            FullscreenWebContent(view = view, onExit = { fullscreen.exit() })
+        }
 
-    popupState.view?.let { view ->
-        PopupWebContent(view = view, onClose = { popupState.close() })
+        popupState.view?.let { view ->
+            PopupWebContent(view = view, onClose = { popupState.close() })
+        }
     }
 
     if (showAddLink) {
