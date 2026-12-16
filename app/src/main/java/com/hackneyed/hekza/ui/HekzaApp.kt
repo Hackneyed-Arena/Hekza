@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,12 +38,19 @@ import com.hackneyed.hekza.ui.sheets.DownloadConfirmSheet
 @Composable
 fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
     var tab by rememberSaveable { mutableStateOf(HekzaTab.FILES) }
+    var navExpanded by rememberSaveable { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showAddLink by remember { mutableStateOf(false) }
     var confirmLink by remember { mutableStateOf<SniffedLink?>(null) }
     val fullscreen = remember { FullscreenState() }
     val popupState = remember { PopupWindowState() }
     val browserSession: BrowserViewModel = viewModel()
+
+    // The navigation capsule starts hidden while browsing so pages get the
+    // full height, and it tucks away again whenever the browser is reopened.
+    LaunchedEffect(tab) {
+        if (tab == HekzaTab.BROWSER) navExpanded = false
+    }
 
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val aggregateSpeed by viewModel.aggregateSpeed.collectAsStateWithLifecycle()
@@ -80,6 +88,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     fullscreen = fullscreen,
                     popupState = popupState,
                     searchEngine = SearchEngine.fromId(settings.searchEngine),
+                    navExpanded = navExpanded,
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -105,6 +114,9 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     null
                 },
                 showFab = tab != HekzaTab.BROWSER,
+                collapsible = tab == HekzaTab.BROWSER,
+                expanded = navExpanded,
+                onExpandedChange = { navExpanded = it },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }

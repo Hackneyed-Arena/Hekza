@@ -1,13 +1,20 @@
 package com.hackneyed.hekza.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +43,10 @@ import com.hackneyed.hekza.ui.HekzaTab
  * The pill scrolls horizontally so adding tabs can never squish the labels or
  * push the FAB off-screen. On the browser screen a compact history pill is
  * shown before it and the FAB is hidden.
+ *
+ * When [collapsible] is set (the browser), the whole capsule can slide away to
+ * the right leaving only a small arrow bubble; touching it expands or hides the
+ * navigation again.
  */
 @Composable
 fun FloatingNavWithFab(
@@ -43,45 +56,91 @@ fun FloatingNavWithFab(
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
     showFab: Boolean = true,
+    collapsible: Boolean = false,
+    expanded: Boolean = true,
+    onExpandedChange: (Boolean) -> Unit = {},
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.End,
     ) {
-        leading?.invoke()
-
-        Surface(
+        AnimatedVisibility(
+            visible = !collapsible || expanded,
             modifier = Modifier.weight(1f),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f),
-            tonalElevation = 3.dp,
-            shadowElevation = 8.dp,
-            border = BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-            ),
+            enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
+            exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut(),
         ) {
             Row(
-                modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                HekzaTab.entries.forEach { tab ->
-                    NavPill(
-                        tab = tab,
-                        selected = tab == selected,
-                        onClick = { onSelect(tab) },
-                    )
+                leading?.invoke()
+
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f),
+                    tonalElevation = 3.dp,
+                    shadowElevation = 8.dp,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    ),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HekzaTab.entries.forEach { tab ->
+                            NavPill(
+                                tab = tab,
+                                selected = tab == selected,
+                                onClick = { onSelect(tab) },
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        if (showFab) {
+        if (collapsible) {
+            Spacer(Modifier.width(10.dp))
+            Surface(
+                onClick = { onExpandedChange(!expanded) },
+                modifier = Modifier.size(48.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f),
+                tonalElevation = 3.dp,
+                shadowElevation = 8.dp,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                ),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (expanded) {
+                            Icons.Rounded.ChevronRight
+                        } else {
+                            Icons.Rounded.ChevronLeft
+                        },
+                        contentDescription = if (expanded) {
+                            "Hide navigation"
+                        } else {
+                            "Show navigation"
+                        },
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        } else if (showFab) {
             Surface(
                 onClick = onFabClick,
                 modifier = Modifier.size(48.dp),
