@@ -493,6 +493,7 @@ fun BrowserScreen(
                                 sniffer.remove(link)
                                 onGet(link)
                             },
+                            tabId = tab.id,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

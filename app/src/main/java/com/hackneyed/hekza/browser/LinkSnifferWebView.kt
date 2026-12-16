@@ -536,6 +536,7 @@ fun LinkSnifferWebView(
     onLinkLongPress: ((String) -> Unit)? = null,
     onDownloadRequest: ((SniffedLink) -> Unit)? = null,
     openBlankLinksInPlace: Boolean = true,
+    tabId: Long = -1L,
     modifier: Modifier = Modifier,
 ) {
     // Read at request time so toggling the setting affects the live WebView.
@@ -543,7 +544,10 @@ fun LinkSnifferWebView(
     AndroidView(
         modifier = modifier,
         factory = { context ->
-            WebView(context).apply {
+            // Re-attach a pooled WebView for this tab when possible: creating
+            // one and restoring the session is the expensive part of a switch.
+            val reused = if (tabId >= 0) WebViewPool.take(tabId) else null
+            (reused ?: WebView(context)).apply {
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -922,11 +926,14 @@ fun LinkSnifferWebView(
                 }
 
                 // Restore a previous session (tab switch or rotation), or
-                // reopen the tab URL after a process restart.
-                if (restoredState != null) {
-                    restoreState(restoredState)
-                } else {
-                    initialUrl?.let(::loadUrl)
+                // reopen the tab URL after a process restart. A reused view
+                // still has its page, so nothing to restore.
+                if (reused == null) {
+                    if (restoredState != null) {
+                        restoreState(restoredState)
+                    } else {
+                        initialUrl?.let(::loadUrl)
+                    }
                 }
 
                 controller.bind(this)
@@ -940,10 +947,16 @@ fun LinkSnifferWebView(
             val bundle = Bundle()
             view.saveState(bundle)
             onSaveSessionState?.invoke(bundle)
-            controller.unbind()
-            view.stopLoading()
-            view.loadUrl("about:blank")
-            view.destroy()
+            (view.parent as? ViewGroup)?.removeView(view)
+            if (tabId >= 0) {
+                // Keep the view for a later re-attach instead of destroying it.
+                WebViewPool.put(tabId, view)
+            } else {
+                controller.unbind()
+                view.stopLoading()
+                view.loadUrl("about:blank")
+                view.destroy()
+            }
         },
     )
 }
