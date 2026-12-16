@@ -1,10 +1,13 @@
 package com.hackneyed.hekza.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,16 +27,17 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.dp
 import com.hackneyed.hekza.browser.BrowserController
 import com.hackneyed.hekza.ui.HekzaTab
@@ -63,15 +68,24 @@ fun FloatingNavWithFab(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .height(56.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.End,
     ) {
         AnimatedVisibility(
             visible = !collapsible || expanded,
             modifier = Modifier.weight(1f),
-            enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
-            exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut(),
+            // Slide + fade instead of animating width: a width animation clips
+            // the capsule's shadow into a visible rectangle while it runs.
+            enter = slideInHorizontally(
+                initialOffsetX = { it },
+                animationSpec = tween(240, easing = FastOutSlowInEasing),
+            ) + fadeIn(tween(180)),
+            exit = slideOutHorizontally(
+                targetOffsetX = { it },
+                animationSpec = tween(200, easing = FastOutSlowInEasing),
+            ) + fadeOut(tween(140)),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -112,6 +126,11 @@ fun FloatingNavWithFab(
 
         if (collapsible) {
             Spacer(Modifier.width(10.dp))
+            val arrowRotation by animateFloatAsState(
+                targetValue = if (expanded) 180f else 0f,
+                animationSpec = tween(240, easing = FastOutSlowInEasing),
+                label = "navArrow",
+            )
             Surface(
                 onClick = { onExpandedChange(!expanded) },
                 modifier = Modifier.size(48.dp),
@@ -126,17 +145,15 @@ fun FloatingNavWithFab(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = if (expanded) {
-                            Icons.Rounded.ChevronRight
-                        } else {
-                            Icons.Rounded.ChevronLeft
-                        },
+                        imageVector = Icons.Rounded.ChevronLeft,
                         contentDescription = if (expanded) {
                             "Hide navigation"
                         } else {
                             "Show navigation"
                         },
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier
+                            .size(22.dp)
+                            .rotate(arrowRotation),
                     )
                 }
             }
