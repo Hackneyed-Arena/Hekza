@@ -1,6 +1,7 @@
 package com.hackneyed.hekza.ui.screens
 
 import android.Manifest
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
@@ -51,10 +52,12 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NorthEast
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -302,6 +305,28 @@ fun BrowserScreen(
                 session.persistTabs()
                 controller.applyDesktopMode(tab.desktopMode)
             },
+            canShare = hasPage,
+            onOpenExternal = {
+                val url = controller.currentUrl.ifBlank { address }
+                if (url.isNotBlank()) {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                }
+            },
+            onShare = {
+                val url = controller.currentUrl.ifBlank { address }
+                if (url.isNotBlank()) {
+                    val send = Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, url)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(Intent.createChooser(send, "Share link")) }
+                }
+            },
         )
 
         if (addressFocused && suggestions.isNotEmpty()) {
@@ -532,6 +557,9 @@ private fun BrowserTopBar(
     onFindInPage: () -> Unit,
     desktopEnabled: Boolean,
     onToggleDesktop: () -> Unit,
+    canShare: Boolean,
+    onOpenExternal: () -> Unit,
+    onShare: () -> Unit,
 ) {
     val addressFocus = remember { FocusRequester() }
     Row(
@@ -738,6 +766,24 @@ private fun BrowserTopBar(
                     onClick = {
                         onMenuExpandedChange(false)
                         onToggleDesktop()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Open in browser") },
+                    leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) },
+                    enabled = canShare,
+                    onClick = {
+                        onMenuExpandedChange(false)
+                        onOpenExternal()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Share") },
+                    leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                    enabled = canShare,
+                    onClick = {
+                        onMenuExpandedChange(false)
+                        onShare()
                     },
                 )
             }
