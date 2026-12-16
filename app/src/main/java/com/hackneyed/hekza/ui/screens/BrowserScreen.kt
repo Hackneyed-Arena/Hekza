@@ -41,6 +41,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -500,8 +501,9 @@ fun BrowserScreen(
 
     if (showAddBookmark) {
         BookmarkDialog(
-            onSave = { title, url ->
-                session.addBookmark(title, url)
+            folders = session.bookmarks.map { it.folder }.filter { it.isNotBlank() }.distinct(),
+            onSave = { title, url, folder ->
+                session.addBookmark(title, url, folder)
                 showAddBookmark = false
             },
             onDismiss = { showAddBookmark = false },
@@ -514,8 +516,10 @@ fun BrowserScreen(
             confirmLabel = "Save",
             initialTitle = bookmark.title,
             initialUrl = bookmark.url,
-            onSave = { title, url ->
-                session.updateBookmark(bookmark.url, title, url)
+            initialFolder = bookmark.folder,
+            folders = session.bookmarks.map { it.folder }.filter { it.isNotBlank() }.distinct(),
+            onSave = { title, url, folder ->
+                session.updateBookmark(bookmark.url, title, url, folder)
                 editingBookmark = null
             },
             onDismiss = { editingBookmark = null },
@@ -957,20 +961,30 @@ private fun StartPage(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            bookmarks.chunked(3).forEachIndexed { rowIndex, rowItems ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rowItems.forEachIndexed { index, bookmark ->
-                        BookmarkTile(
-                            bookmark = bookmark,
-                            container = bookmarkContainer(rowIndex * 3 + index),
-                            onOpen = { onOpen(bookmark.url) },
-                            onRemove = { onRemoveBookmark(bookmark.url) },
-                            onEdit = { onEditBookmark(bookmark) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    repeat(3 - rowItems.size) {
-                        Spacer(Modifier.weight(1f))
+            bookmarks.map { it.folder.trim() }.distinct().forEach { folder ->
+                val items = bookmarks.filter { it.folder.trim() == folder }
+                if (items.isEmpty()) return@forEach
+                Text(
+                    text = folder.ifBlank { "Bookmarks" }.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+                items.chunked(3).forEach { rowItems ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowItems.forEach { bookmark ->
+                            BookmarkTile(
+                                bookmark = bookmark,
+                                container = bookmarkContainer(bookmark.url.hashCode()),
+                                onOpen = { onOpen(bookmark.url) },
+                                onRemove = { onRemoveBookmark(bookmark.url) },
+                                onEdit = { onEditBookmark(bookmark) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(3 - rowItems.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -1056,7 +1070,7 @@ private fun StartPage(
 
 
 @Composable
-private fun bookmarkContainer(index: Int): Color = when (index % 3) {
+private fun bookmarkContainer(index: Int): Color = when (((index % 3) + 3) % 3) {
     0 -> MaterialTheme.colorScheme.primaryContainer
     1 -> MaterialTheme.colorScheme.secondaryContainer
     else -> MaterialTheme.colorScheme.surfaceContainerHigh
@@ -1420,15 +1434,19 @@ private fun HistorySheet(
 
 @Composable
 private fun BookmarkDialog(
-    onSave: (title: String, url: String) -> Unit,
+    onSave: (title: String, url: String, folder: String) -> Unit,
     onDismiss: () -> Unit,
     dialogTitle: String = "Add bookmark",
     confirmLabel: String = "Add",
     initialTitle: String = "",
     initialUrl: String = "",
+    initialFolder: String = "",
+    folders: List<String> = emptyList(),
 ) {
     var title by remember { mutableStateOf(initialTitle) }
     var url by remember { mutableStateOf(initialUrl) }
+    var folder by remember { mutableStateOf(initialFolder) }
+    var folderMenu by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1450,11 +1468,43 @@ private fun BookmarkDialog(
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
+                Box {
+                    OutlinedTextField(
+                        value = folder,
+                        onValueChange = { folder = it },
+                        label = { Text("Folder (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = if (folders.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { folderMenu = true }) {
+                                    Icon(Icons.Rounded.ArrowDropDown, "Pick folder")
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                    DropdownMenu(
+                        expanded = folderMenu,
+                        onDismissRequest = { folderMenu = false },
+                    ) {
+                        folders.forEach { name ->
+                            DropdownMenuItem(
+                                text = { Text(name) },
+                                onClick = {
+                                    folder = name
+                                    folderMenu = false
+                                },
+                            )
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(title, url) },
+                onClick = { onSave(title, url, folder) },
                 enabled = url.isNotBlank(),
             ) {
                 Text(confirmLabel)

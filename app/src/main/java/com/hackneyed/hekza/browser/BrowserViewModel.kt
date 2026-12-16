@@ -32,7 +32,11 @@ class BrowserTab(
     var webViewState: Bundle? = null
 }
 
-data class Bookmark(val title: String, val url: String)
+data class Bookmark(
+    val title: String,
+    val url: String,
+    val folder: String = "",
+)
 
 /**
  * Keeps tabs and the WebView session alive across tab switches, rotation and
@@ -178,7 +182,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (isBookmarked(url)) removeBookmark(url) else addBookmark(title, url)
     }
 
-    fun addBookmark(title: String, url: String) {
+    fun addBookmark(title: String, url: String, folder: String = "") {
         if (url.isBlank()) return
         val normalized = if (url.startsWith("http://") || url.startsWith("https://")) {
             url
@@ -186,7 +190,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             "https://$url"
         }
         bookmarks = listOf(
-            Bookmark(title.ifBlank { normalized }, normalized),
+            Bookmark(title.ifBlank { normalized }, normalized, folder.trim()),
         ) + bookmarks.filterNot { it.url == normalized }
         persistBookmarks()
     }
@@ -196,7 +200,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         persistBookmarks()
     }
 
-    fun updateBookmark(previousUrl: String, title: String, url: String) {
+    fun updateBookmark(previousUrl: String, title: String, url: String, folder: String) {
         if (url.isBlank()) return
         val normalized = if (url.startsWith("http://") || url.startsWith("https://")) {
             url
@@ -206,7 +210,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         bookmarks = bookmarks
             .map {
                 if (it.url == previousUrl) {
-                    Bookmark(title.ifBlank { normalized }, normalized)
+                    Bookmark(title.ifBlank { normalized }, normalized, folder.trim())
                 } else {
                     it
                 }
@@ -218,7 +222,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private fun persistBookmarks() {
         val array = JSONArray()
         bookmarks.forEach { bookmark ->
-            array.put(JSONObject().put("title", bookmark.title).put("url", bookmark.url))
+            array.put(
+                JSONObject()
+                    .put("title", bookmark.title)
+                    .put("url", bookmark.url)
+                    .put("folder", bookmark.folder),
+            )
         }
         prefs.edit { putString(KEY_BOOKMARKS, array.toString()) }
     }
@@ -251,7 +260,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             val array = JSONArray(raw)
             (0 until array.length()).map { index ->
                 val json = array.getJSONObject(index)
-                Bookmark(json.getString("title"), json.getString("url"))
+                Bookmark(
+                    title = json.getString("title"),
+                    url = json.getString("url"),
+                    folder = json.optString("folder", ""),
+                )
             }
         }.getOrDefault(DEFAULT_BOOKMARKS)
     }
@@ -265,11 +278,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
         /** Seed bookmarks for a fresh install (the old quick-access cards). */
         private val DEFAULT_BOOKMARKS = listOf(
-            Bookmark("Android SDK", "https://developer.android.com/studio"),
-            Bookmark("Open Media", "https://archive.org/details/movies"),
+            Bookmark("Android SDK", "https://developer.android.com/studio", "Dev"),
+            Bookmark("Open Media", "https://archive.org/details/movies", "Media"),
             Bookmark(
                 "GitHub APK",
                 "https://github.com/AuroraOSS/AuroraStore/releases",
+                "Dev",
             ),
         )
     }
