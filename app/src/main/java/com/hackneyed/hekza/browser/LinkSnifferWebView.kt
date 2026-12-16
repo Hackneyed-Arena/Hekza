@@ -24,6 +24,7 @@ import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
+import android.webkit.CookieManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -406,6 +407,7 @@ fun LinkSnifferWebView(
     fullscreen: FullscreenState,
     permissionHost: PagePermissionHost,
     desktopMode: Boolean = false,
+    privateMode: Boolean = false,
     restoredState: Bundle? = null,
     initialUrl: String? = null,
     onSaveSessionState: ((Bundle) -> Unit)? = null,
@@ -434,6 +436,20 @@ fun LinkSnifferWebView(
                     javaScriptCanOpenWindowsAutomatically = true
                     @Suppress("DEPRECATION")
                     setGeolocationEnabled(true)
+                    if (privateMode) {
+                        domStorageEnabled = false
+                        databaseEnabled = false
+                        cacheMode = WebSettings.LOAD_NO_CACHE
+                    }
+                }
+                if (privateMode) {
+                    // No cookies are sent or stored while a private tab is
+                    // active; the next normal tab restores cookie handling.
+                    CookieManager.getInstance().setAcceptCookie(false)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+                    clearFormData()
+                } else {
+                    CookieManager.getInstance().setAcceptCookie(true)
                 }
                 if (desktopMode) settings.userAgentString = DESKTOP_USER_AGENT
 

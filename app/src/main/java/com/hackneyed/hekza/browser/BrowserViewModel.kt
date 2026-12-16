@@ -21,6 +21,7 @@ class BrowserTab(
     title: String,
     url: String,
     hasPage: Boolean,
+    val privateMode: Boolean = false,
 ) {
     val controller = BrowserController()
 
@@ -84,6 +85,21 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         return tab
     }
 
+    /** Private tabs are never written to disk and never record history. */
+    fun newPrivateTab(): BrowserTab {
+        val tab = BrowserTab(
+            id = nextId++,
+            title = "Private tab",
+            url = "",
+            hasPage = false,
+            privateMode = true,
+        )
+        tabs += tab
+        selectedTabId = tab.id
+        persistTabs()
+        return tab
+    }
+
     fun selectTab(id: Long) {
         if (tabs.none { it.id == id }) return
         selectedTabId = id
@@ -104,8 +120,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun persistTabs() {
+        val persisted = tabs.filterNot { it.privateMode }
+        if (persisted.isEmpty()) {
+            prefs.edit {
+                remove(KEY_TABS)
+                remove(KEY_SELECTED)
+            }
+            return
+        }
         val array = JSONArray()
-        tabs.forEach { tab ->
+        persisted.forEach { tab ->
             array.put(
                 JSONObject()
                     .put("id", tab.id)
@@ -117,7 +141,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         prefs.edit {
             putString(KEY_TABS, array.toString())
-            putLong(KEY_SELECTED, selectedTabId)
+            putLong(
+                KEY_SELECTED,
+                selectedTabId.takeIf { id -> persisted.any { it.id == id } }
+                    ?: persisted.first().id,
+            )
         }
     }
 

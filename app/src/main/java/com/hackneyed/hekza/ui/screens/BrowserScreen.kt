@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -191,7 +192,7 @@ fun BrowserScreen(
     }
 
     LaunchedEffect(controller.currentUrl, hasPage) {
-        if (hasPage && controller.currentUrl.startsWith("http")) {
+        if (hasPage && !tab.privateMode && controller.currentUrl.startsWith("http")) {
             session.recordVisit(controller.currentUrl)
         }
     }
@@ -214,7 +215,7 @@ fun BrowserScreen(
         val local = localSuggestions(query, session.bookmarks, session.recentPages)
         suggestions = (listOf(action) + local).distinctBy { it.url }.take(MAX_SUGGESTIONS)
 
-        if (looksLikeUrl) return@LaunchedEffect
+        if (looksLikeUrl || tab.privateMode) return@LaunchedEffect
         delay(SUGGEST_DEBOUNCE_MS)
         val remote = SearchSuggestions.fetch(query)
         suggestions = (
@@ -289,6 +290,11 @@ fun BrowserScreen(
                 sniffer.reset()
             },
             onHistory = { showHistorySheet = true },
+            onNewPrivateTab = {
+                session.newPrivateTab()
+                sniffer.reset()
+            },
+            privateMode = tab.privateMode,
             onFindInPage = { controller.startFind() },
             desktopEnabled = tab.desktopMode,
             onToggleDesktop = {
@@ -350,6 +356,7 @@ fun BrowserScreen(
                     fullscreen = fullscreen,
                     permissionHost = permissionHost,
                     desktopMode = tab.desktopMode,
+                    privateMode = tab.privateMode,
                     restoredState = tab.webViewState,
                     initialUrl = if (tab.webViewState == null) {
                         tab.url.takeIf { tab.hasPage }
@@ -520,6 +527,8 @@ private fun BrowserTopBar(
     onTabsClick: () -> Unit,
     onNewTab: () -> Unit,
     onHistory: () -> Unit,
+    onNewPrivateTab: () -> Unit,
+    privateMode: Boolean,
     onFindInPage: () -> Unit,
     desktopEnabled: Boolean,
     onToggleDesktop: () -> Unit,
@@ -551,7 +560,11 @@ private fun BrowserTopBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    imageVector = if (hasPage) Icons.Rounded.Lock else Icons.Rounded.Search,
+                    imageVector = when {
+                        privateMode -> Icons.Rounded.VisibilityOff
+                        hasPage -> Icons.Rounded.Lock
+                        else -> Icons.Rounded.Search
+                    },
                     contentDescription = null,
                     modifier = Modifier.size(15.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -688,6 +701,14 @@ private fun BrowserTopBar(
                     onClick = {
                         onMenuExpandedChange(false)
                         onNewTab()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("New private tab") },
+                    leadingIcon = { Icon(Icons.Rounded.VisibilityOff, null) },
+                    onClick = {
+                        onMenuExpandedChange(false)
+                        onNewPrivateTab()
                     },
                 )
                 DropdownMenuItem(
@@ -1119,6 +1140,15 @@ private fun TabsSheet(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (item.privateMode) {
+                                    Icon(
+                                        Icons.Rounded.VisibilityOff,
+                                        "Private tab",
+                                        modifier = Modifier.size(13.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                }
                                 Text(
                                     text = pageHost(item.url).ifBlank { "New tab" },
                                     style = MaterialTheme.typography.labelSmall,
