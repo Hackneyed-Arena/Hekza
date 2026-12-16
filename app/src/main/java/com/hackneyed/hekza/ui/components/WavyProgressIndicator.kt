@@ -52,6 +52,14 @@ fun WavyProgressIndicator(
 ) {
     val clamped = progress.coerceIn(0f, 1f)
 
+    // Progress arrives in coarse database ticks (and can stall on a network
+    // drop), so animate towards it instead of drawing the raw jumps.
+    val animatedProgress by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = tween(durationMillis = 450, easing = LinearEasing),
+        label = "wavy-progress-value",
+    )
+
     // 1f = full wave, 0f = flat bar. Springing this gives the morph.
     val waveAmount by animateFloatAsState(
         targetValue = if (active) 1f else 0f,
@@ -95,9 +103,9 @@ fun WavyProgressIndicator(
             cap = StrokeCap.Round,
         )
 
-        if (clamped <= 0f) return@Canvas
+        if (animatedProgress <= 0f) return@Canvas
 
-        val progressWidth = size.width * clamped
+        val progressWidth = size.width * animatedProgress
         val phaseRadians = phase.value * 2f * PI.toFloat()
 
         // Only paint the wave inside the completed portion.
