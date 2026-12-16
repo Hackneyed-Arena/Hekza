@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,19 +30,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -82,6 +83,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hackneyed.hekza.browser.BrowserController
 import com.hackneyed.hekza.browser.BrowserTab
 import com.hackneyed.hekza.browser.BrowserViewModel
+import com.hackneyed.hekza.browser.Bookmark
 import com.hackneyed.hekza.browser.FileChooserHost
 import com.hackneyed.hekza.browser.FullscreenState
 import com.hackneyed.hekza.browser.JsDialog
@@ -134,6 +136,8 @@ fun BrowserScreen(
     var addressFocused by remember { mutableStateOf(false) }
     var showSnifferSheet by rememberSaveable { mutableStateOf(false) }
     var showTabsSheet by rememberSaveable { mutableStateOf(false) }
+    var showHistorySheet by rememberSaveable { mutableStateOf(false) }
+    var showAddBookmark by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(tab.id) { sniffer.reset() }
 
@@ -179,7 +183,17 @@ fun BrowserScreen(
             address = address,
             hasPage = hasPage,
             tabCount = session.tabs.size,
+            bookmarked = session.isBookmarked(controller.currentUrl.ifBlank { address }),
             onTabsClick = { showTabsSheet = true },
+            onBookmarkClick = {
+                val url = controller.currentUrl.ifBlank { address }
+                if (url.isNotBlank()) {
+                    session.toggleBookmark(
+                        controller.title.ifBlank { pageTitle(url) },
+                        url,
+                    )
+                }
+            },
             onAddressChange = { address = it },
             onAddressFocusChange = { addressFocused = it },
             onNavigate = { navigate(address) },
@@ -219,8 +233,12 @@ fun BrowserScreen(
 
             if (!hasPage) {
                 StartPage(
+                    bookmarks = session.bookmarks,
                     recentPages = session.recentPages,
                     onOpen = { url -> navigate(url) },
+                    onRemoveBookmark = session::removeBookmark,
+                    onAddBookmark = { showAddBookmark = true },
+                    onOpenHistory = { showHistorySheet = true },
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.surface),
@@ -263,6 +281,28 @@ fun BrowserScreen(
                 showTabsSheet = false
             },
             onDismiss = { showTabsSheet = false },
+        )
+    }
+
+    if (showHistorySheet) {
+        HistorySheet(
+            entries = session.recentPages,
+            onOpen = { url ->
+                showHistorySheet = false
+                navigate(url)
+            },
+            onClear = session::clearHistory,
+            onDismiss = { showHistorySheet = false },
+        )
+    }
+
+    if (showAddBookmark) {
+        AddBookmarkDialog(
+            onAdd = { title, url ->
+                session.addBookmark(title, url)
+                showAddBookmark = false
+            },
+            onDismiss = { showAddBookmark = false },
         )
     }
 
@@ -333,7 +373,9 @@ private fun BrowserToolbar(
     address: String,
     hasPage: Boolean,
     tabCount: Int,
+    bookmarked: Boolean,
     onTabsClick: () -> Unit,
+    onBookmarkClick: () -> Unit,
     onAddressChange: (String) -> Unit,
     onAddressFocusChange: (Boolean) -> Unit,
     onNavigate: () -> Unit,
@@ -406,6 +448,26 @@ private fun BrowserToolbar(
                         }
                     },
                 )
+                IconButton(
+                    onClick = onBookmarkClick,
+                    enabled = hasPage,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        imageVector = if (bookmarked) {
+                            Icons.Rounded.Star
+                        } else {
+                            Icons.Rounded.StarBorder
+                        },
+                        contentDescription = if (bookmarked) "Remove bookmark" else "Add bookmark",
+                        modifier = Modifier.size(18.dp),
+                        tint = if (bookmarked) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
                 IconButton(
                     onClick = controller::reload,
                     enabled = hasPage,
@@ -481,8 +543,12 @@ private fun SnifferBanner(count: Int, onClick: () -> Unit) {
 
 @Composable
 private fun StartPage(
+    bookmarks: List<Bookmark>,
     recentPages: List<String>,
     onOpen: (String) -> Unit,
+    onRemoveBookmark: (String) -> Unit,
+    onAddBookmark: () -> Unit,
+    onOpenHistory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -491,46 +557,103 @@ private fun StartPage(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(
-            text = "QUICK BOOKMARKS",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BookmarkCard(
-                title = "Android SDK",
-                icon = Icons.Rounded.Android,
-                container = MaterialTheme.colorScheme.primaryContainer,
-                onContainer = MaterialTheme.colorScheme.onPrimaryContainer,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "BOOKMARKS",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
-                onClick = { onOpen("https://developer.android.com/studio") },
             )
-            BookmarkCard(
-                title = "Open Media",
-                icon = Icons.Rounded.Movie,
-                container = MaterialTheme.colorScheme.secondaryContainer,
-                onContainer = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.weight(1f),
-                onClick = { onOpen("https://archive.org/details/movies") },
+            IconButton(onClick = onAddBookmark, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    Icons.Rounded.Add,
+                    "Add bookmark",
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        if (bookmarks.isEmpty()) {
+            Text(
+                text = "No bookmarks yet",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            BookmarkCard(
-                title = "GitHub APK",
-                icon = Icons.Rounded.Code,
-                container = MaterialTheme.colorScheme.surfaceContainerHigh,
-                onContainer = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-                onClick = { onOpen("https://github.com/AuroraOSS/AuroraStore/releases") },
-            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                bookmarks.forEach { bookmark ->
+                    Surface(
+                        onClick = { onOpen(bookmark.url) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(
+                                start = 12.dp,
+                                end = 4.dp,
+                                top = 4.dp,
+                                bottom = 4.dp,
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Bookmark,
+                                null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = bookmark.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = pageHost(bookmark.url),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(
+                                onClick = { onRemoveBookmark(bookmark.url) },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    "Remove bookmark",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if (recentPages.isNotEmpty()) {
-            Text(
-                text = "RECENT",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "RECENT",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = onOpenHistory,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) {
+                    Text("View all")
+                }
+            }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                recentPages.forEach { url ->
+                recentPages.take(5).forEach { url ->
                     Surface(
                         onClick = { onOpen(url) },
                         shape = RoundedCornerShape(14.dp),
@@ -628,45 +751,7 @@ private fun StartPage(
     }
 }
 
-@Composable
-private fun BookmarkCard(
-    title: String,
-    icon: ImageVector,
-    container: Color,
-    onContainer: Color,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.height(92.dp),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = container,
-                contentColor = onContainer,
-            ) {
-                Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                    Icon(icon, null, modifier = Modifier.size(19.dp))
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
+
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -838,6 +923,136 @@ private fun TabsSheet(
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HistorySheet(
+    entries: List<String>,
+    onOpen: (String) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "History",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                if (entries.isNotEmpty()) {
+                    TextButton(onClick = onClear) { Text("Clear history") }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+
+            if (entries.isEmpty()) {
+                Text(
+                    text = "No history yet",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 24.dp),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 480.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(entries, key = { it }) { url ->
+                        Surface(
+                            onClick = { onOpen(url) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.History,
+                                    null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = pageTitle(url),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = pageHost(url),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    Icons.Rounded.ChevronRight,
+                                    null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddBookmarkDialog(
+    onAdd: (title: String, url: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var title by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add bookmark") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text("URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onAdd(title, url) },
+                enabled = url.isNotBlank(),
+            ) {
+                Text("Add")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 private fun normalizeAddress(input: String): String {    val trimmed = input.trim()

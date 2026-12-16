@@ -30,6 +30,8 @@ class BrowserTab(
     var webViewState: Bundle? = null
 }
 
+data class Bookmark(val title: String, val url: String)
+
 /**
  * Keeps tabs and the WebView session alive across tab switches, rotation and
  * (for tab metadata) process death.
@@ -47,6 +49,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private var nextId = 1L
 
     var recentPages by mutableStateOf(readRecents())
+        private set
+
+    var bookmarks by mutableStateOf(readBookmarks())
         private set
 
     val currentTab: BrowserTab?
@@ -122,6 +127,44 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         prefs.edit { putString(KEY_RECENTS, updated.joinToString("\n")) }
     }
 
+    fun clearHistory() {
+        recentPages = emptyList()
+        prefs.edit { remove(KEY_RECENTS) }
+    }
+
+    fun isBookmarked(url: String): Boolean = bookmarks.any { it.url == url }
+
+    fun toggleBookmark(title: String, url: String) {
+        if (url.isBlank()) return
+        if (isBookmarked(url)) removeBookmark(url) else addBookmark(title, url)
+    }
+
+    fun addBookmark(title: String, url: String) {
+        if (url.isBlank()) return
+        val normalized = if (url.startsWith("http://") || url.startsWith("https://")) {
+            url
+        } else {
+            "https://$url"
+        }
+        bookmarks = listOf(
+            Bookmark(title.ifBlank { normalized }, normalized),
+        ) + bookmarks.filterNot { it.url == normalized }
+        persistBookmarks()
+    }
+
+    fun removeBookmark(url: String) {
+        bookmarks = bookmarks.filterNot { it.url == url }
+        persistBookmarks()
+    }
+
+    private fun persistBookmarks() {
+        val array = JSONArray()
+        bookmarks.forEach { bookmark ->
+            array.put(JSONObject().put("title", bookmark.title).put("url", bookmark.url))
+        }
+        prefs.edit { putString(KEY_BOOKMARKS, array.toString()) }
+    }
+
     private fun readTabs(): List<BrowserTab> = runCatching {
         val raw = prefs.getString(KEY_TABS, null) ?: return emptyList()
         val array = JSONArray(raw)
@@ -142,10 +185,32 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             ?.filter { it.isNotBlank() }
             .orEmpty()
 
+    private fun readBookmarks(): List<Bookmark> {
+        val raw = prefs.getString(KEY_BOOKMARKS, null) ?: return DEFAULT_BOOKMARKS
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).map { index ->
+                val json = array.getJSONObject(index)
+                Bookmark(json.getString("title"), json.getString("url"))
+            }
+        }.getOrDefault(DEFAULT_BOOKMARKS)
+    }
+
     companion object {
         private const val KEY_TABS = "tabs"
         private const val KEY_SELECTED = "selected_tab"
         private const val KEY_RECENTS = "recent_pages"
-        private const val MAX_RECENTS = 8
+        private const val KEY_BOOKMARKS = "bookmarks"
+        private const val MAX_RECENTS = 200
+
+        /** Seed bookmarks for a fresh install (the old quick-access cards). */
+        private val DEFAULT_BOOKMARKS = listOf(
+            Bookmark("Android SDK", "https://developer.android.com/studio"),
+            Bookmark("Open Media", "https://archive.org/details/movies"),
+            Bookmark(
+                "GitHub APK",
+                "https://github.com/AuroraOSS/AuroraStore/releases",
+            ),
+        )
     }
 }
