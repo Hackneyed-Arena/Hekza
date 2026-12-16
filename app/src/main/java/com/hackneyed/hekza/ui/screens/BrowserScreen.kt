@@ -1,5 +1,6 @@
 package com.hackneyed.hekza.ui.screens
 
+import android.Manifest
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
@@ -122,9 +123,15 @@ fun BrowserScreen(
         permissionHost.onAndroidPermissionResult(
             grants.isNotEmpty() && grants.values.all { it },
         )
+        fileChooser.onCameraPermissionResult(
+            grants[Manifest.permission.CAMERA] == true,
+        )
     }
     SideEffect {
         fileChooser.launch = { intent -> filePicker.launch(intent) }
+        fileChooser.requestCameraPermission = {
+            permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+        }
         permissionHost.launchAndroidPermissions = { permissions ->
             permissionLauncher.launch(permissions)
         }

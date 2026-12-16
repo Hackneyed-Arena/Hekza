@@ -1,12 +1,16 @@
 package com.hackneyed.hekza.browser
 
 import android.annotation.SuppressLint
-import android.content.ActivityNotFoundException
+import android.Manifest
+import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.os.Message
+import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.ValueCallback
@@ -28,6 +32,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.File
 
 /**
  * Imperative bridge to the underlying WebView, exposed as Compose state for
@@ -151,52 +158,167 @@ class JsDialogState {
 /**
  * Bridges `<input type="file">` from the WebView to an ActivityResult
  * launcher owned by the Compose screen.
+ *
+ * Handles the `capture` attribute by offering the camera next to the normal
+ * picker (including the Android CAMERA runtime permission) and the accept-type
+ * edge cases (image, video, anything).
  */
 @Stable
 class FileChooserHost {
     private var pending: ValueCallback<Array<Uri>>? = null
-    internal var launch: ((Intent) -> Unit)? = null
+    private var cameraOutput: Uri? = null
+    private var pendingPickerIntent: Intent? = null
+    private var pendingCaptureIntent: Intent? = null
 
-    internal fun open(
+    internal var launch: ((Intent) -> Unit)? = null
+    internal var requestCameraPermission: (() -> Unit)? = null
+
+    fun open(
+        context: Context,
         callback: ValueCallback<Array<Uri>>?,
         params: WebChromeClient.FileChooserParams?,
     ): Boolean {
         // Only one file chooser may be outstanding at a time.
         pending?.onReceiveValue(null)
         pending = callback
+        cameraOutput = null
+        pendingPickerIntent = null
+        pendingCaptureIntent = null
 
-        val intent = params?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+        val pickerIntent = params?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
         }
 
-        val launch = launch
-        if (launch == null) {
-            pending = null
-            callback?.onReceiveValue(null)
-            return false
+        if (params?.isCaptureEnabled == true) {
+            val captureIntent = buildCaptureIntent(context, params)
+            if (captureIntent != null) {
+                val cameraGranted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.CAMERA,
+                ) == PackageManager.PERMISSION_GRANTED
+
+                if (cameraGranted) {
+                    return launchCapture(pickerIntent, captureIntent)
+                }
+
+                val request = requestCameraPermission
+                if (request != null) {
+                    pendingPickerIntent = pickerIntent
+                    pendingCaptureIntent = captureIntent
+                    request()
+                    return true
+                }
+            }
         }
-        return try {
-            launch(intent)
-            true
-        } catch (_: ActivityNotFoundException) {
-            pending = null
-            callback?.onReceiveValue(null)
-            false
+        return launchPicker(pickerIntent)
+    }
+
+    /** Called with the CAMERA runtime permission result. */
+    fun onCameraPermissionResult(granted: Boolean) {
+        val picker = pendingPickerIntent ?: return
+        val capture = pendingCaptureIntent
+        pendingPickerIntent = null
+        pendingCaptureIntent = null
+        if (granted && capture != null) {
+            launchCapture(picker, capture)
+        } else {
+            // Denied: still let the user pick an existing file.
+            launchPicker(picker)
         }
     }
 
     fun onResult(resultCode: Int, data: Intent?) {
         val callback = pending ?: return
         pending = null
-        callback.onReceiveValue(
-            WebChromeClient.FileChooserParams.parseResult(resultCode, data),
-        )
+        val output = cameraOutput
+        cameraOutput = null
+
+        val parsed = WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+        // A camera capture with EXTRA_OUTPUT returns no data Intent.
+        val result = parsed
+            ?: if (resultCode == Activity.RESULT_OK) output?.let { arrayOf(it) } else null
+        callback.onReceiveValue(result)
     }
 
     fun cancel() {
         pending?.onReceiveValue(null)
         pending = null
+        cameraOutput = null
+        pendingPickerIntent = null
+        pendingCaptureIntent = null
+    }
+
+    private fun buildCaptureIntent(
+        context: Context,
+        params: WebChromeClient.FileChooserParams,
+    ): Intent? {
+        val accepts = params.acceptTypes.filter { it.isNotBlank() }
+        val acceptsVideo = accepts.any { it.startsWith("video/") }
+        val acceptsImage = accepts.isEmpty() ||
+            accepts.any { it.startsWith("image/") || it == "*/*" }
+
+        // A video-capable input gets the camcorder, otherwise the camera.
+        if (acceptsVideo) {
+            return createOutput(context, "mp4")?.let { uri ->
+                Intent(MediaStore.ACTION_VIDEO_CAPTURE).apply {
+                    putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                    addFlags(
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }.takeIf { it.resolveActivity(context.packageManager) != null }
+            }
+        }
+        if (acceptsImage) {
+            return createOutput(context, "jpg")?.let { uri ->
+                Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                    putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                    addFlags(
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }.takeIf { it.resolveActivity(context.packageManager) != null }
+            }
+        }
+        return null
+    }
+
+    private fun createOutput(context: Context, extension: String): Uri? = runCatching {
+        val directory = File(context.cacheDir, "captures").apply { mkdirs() }
+        val file = File(directory, "capture_${System.currentTimeMillis()}.$extension")
+        cameraOutput = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file,
+        )
+        cameraOutput
+    }.getOrNull()
+
+    private fun launchCapture(pickerIntent: Intent, captureIntent: Intent): Boolean {
+        val chooser = Intent.createChooser(pickerIntent, "Choose file").apply {
+            putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(captureIntent))
+        }
+        return launchIntent(chooser)
+    }
+
+    private fun launchPicker(intent: Intent): Boolean = launchIntent(intent)
+
+    private fun launchIntent(intent: Intent): Boolean {
+        val launch = launch
+        if (launch == null) {
+            pending = null
+            cameraOutput = null
+            return false
+        }
+        return try {
+            launch(intent)
+            true
+        } catch (_: Exception) {
+            pending = null
+            cameraOutput = null
+            false
+        }
     }
 }
 
@@ -323,7 +445,11 @@ fun LinkSnifferWebView(
                         webView: WebView?,
                         filePathCallback: ValueCallback<Array<Uri>>?,
                         fileChooserParams: FileChooserParams?,
-                    ): Boolean = fileChooser.open(filePathCallback, fileChooserParams)
+                    ): Boolean = fileChooser.open(
+                        this@apply.context,
+                        filePathCallback,
+                        fileChooserParams,
+                    )
 
                     override fun onReceivedTitle(view: WebView?, title: String?) {
                         controller.onTitleChanged(title)
