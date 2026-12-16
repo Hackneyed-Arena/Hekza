@@ -299,7 +299,9 @@ class DownloadManagerEngine(
 
         repository.activate(id)
 
-        var download = initial
+        // Keep the local copy in sync with the database: later full-entity
+        // updates must not write the old QUEUED status back.
+        var download = initial.copy(status = DownloadStatus.ACTIVE.name)
         var completed = false
         var failed: Exception? = null
         var finalTotal = download.totalBytes
