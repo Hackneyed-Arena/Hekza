@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -108,6 +109,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -121,6 +123,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hackneyed.hekza.R
 import com.hackneyed.hekza.browser.BrowserController
 import com.hackneyed.hekza.browser.BrowserTab
 import com.hackneyed.hekza.browser.BrowserViewModel
@@ -488,6 +491,7 @@ fun BrowserScreen(
                         StartPage(
                             searchEngine = searchEngine,
                             onOpen = { url -> navigate(url) },
+                            onAddBookmark = { showAddBookmark = true },
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(MaterialTheme.colorScheme.surface),
@@ -1067,13 +1071,23 @@ private fun SnifferPill(count: Int, onClick: () -> Unit, modifier: Modifier = Mo
 private fun StartPage(
     searchEngine: SearchEngine,
     onOpen: (String) -> Unit,
+    onAddBookmark: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     Box(
-        modifier = modifier.padding(horizontal = 20.dp),
+        // Extra bottom padding lifts the search bar slightly above the exact
+        // middle, like Chrome's start page.
+        modifier = modifier
+            .padding(horizontal = 20.dp)
+            .padding(top = 24.dp, bottom = 120.dp),
         contentAlignment = Alignment.Center,
     ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = CircleShape,
@@ -1085,10 +1099,8 @@ private fun StartPage(
                     .padding(horizontal = 14.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                SearchEngineMark(
+                    engine = searchEngine,
                     modifier = Modifier.size(20.dp),
                 )
                 BasicTextField(
@@ -1132,7 +1144,32 @@ private fun StartPage(
             }
         }
 
+        FilledTonalButton(onClick = onAddBookmark, shape = CircleShape) {
+            Icon(
+                Icons.Rounded.Bookmark,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text("Bookmark")
+        }
+        }
     }
+}
+
+/** Brand mark for the selected search engine, shown inside the search box. */
+@Composable
+private fun SearchEngineMark(engine: SearchEngine, modifier: Modifier = Modifier) {
+    val res = when (engine) {
+        SearchEngine.GOOGLE -> R.drawable.ic_engine_google
+        SearchEngine.DUCKDUCKGO -> R.drawable.ic_engine_duckduckgo
+        SearchEngine.BING -> R.drawable.ic_engine_bing
+    }
+    Image(
+        painter = painterResource(res),
+        contentDescription = engine.label,
+        modifier = modifier,
+    )
 }
 
 
