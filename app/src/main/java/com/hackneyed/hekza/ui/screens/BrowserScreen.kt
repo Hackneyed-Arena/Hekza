@@ -468,6 +468,7 @@ fun BrowserScreen(
                 StartPage(
                     bookmarks = session.bookmarks,
                     recentPages = session.recentPages,
+                    searchEngine = searchEngine,
                     onOpen = { url -> navigate(url) },
                     onRemoveBookmark = session::removeBookmark,
                     onEditBookmark = { editingBookmark = it },
@@ -1019,6 +1020,7 @@ private fun SnifferPill(count: Int, onClick: () -> Unit, modifier: Modifier = Mo
 private fun StartPage(
     bookmarks: List<Bookmark>,
     recentPages: List<String>,
+    searchEngine: SearchEngine,
     onOpen: (String) -> Unit,
     onRemoveBookmark: (String) -> Unit,
     onEditBookmark: (Bookmark) -> Unit,
@@ -1026,6 +1028,7 @@ private fun StartPage(
     onOpenHistory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var query by rememberSaveable { mutableStateOf("") }
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
@@ -1052,6 +1055,64 @@ private fun StartPage(
                 Icon(Icons.Rounded.Add, null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Bookmark", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            onClick = {},
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        val q = query.trim()
+                        if (q.isNotEmpty()) onOpen(searchEngine.searchUrl(q))
+                    }),
+                    decorationBox = { inner ->
+                        Box {
+                            if (query.isEmpty()) {
+                                Text(
+                                    text = "Search or type URL",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            inner()
+                        }
+                    },
+                )
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { query = "" }, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Clear",
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
         }
 
