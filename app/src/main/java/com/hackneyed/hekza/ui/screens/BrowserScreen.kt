@@ -435,49 +435,57 @@ fun BrowserScreen(
         }
 
         Box(modifier = Modifier.weight(1f)) {
-            key(tab.id) {
-                LinkSnifferWebView(
-                    controller = controller,
-                    sniffer = sniffer,
-                    jsDialogs = jsDialogs,
-                    fileChooser = fileChooser,
-                    fullscreen = fullscreen,
-                    permissionHost = permissionHost,
-                    popupState = popupState,
-                    desktopMode = tab.desktopMode,
-                    privateMode = tab.privateMode,
-                    blobBridge = blobBridge,
-                    restoredState = tab.webViewState,
-                    initialUrl = if (tab.webViewState == null) {
-                        tab.url.takeIf { tab.hasPage }
-                    } else {
-                        null
-                    },
-                    onSaveSessionState = { bundle ->
-                        tab.webViewState = bundle
-                        tab.url = address
-                        tab.hasPage = hasPage
-                        session.persistTabs()
-                    },
-                    onLinkLongPress = { url -> longPressedLink = url },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+            val pillPad = if (fullscreen == null) 96.dp else 0.dp
+            Column(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.weight(1f)) {
+                    key(tab.id) {
+                        LinkSnifferWebView(
+                            controller = controller,
+                            sniffer = sniffer,
+                            jsDialogs = jsDialogs,
+                            fileChooser = fileChooser,
+                            fullscreen = fullscreen,
+                            permissionHost = permissionHost,
+                            popupState = popupState,
+                            desktopMode = tab.desktopMode,
+                            privateMode = tab.privateMode,
+                            blobBridge = blobBridge,
+                            restoredState = tab.webViewState,
+                            initialUrl = if (tab.webViewState == null) {
+                                tab.url.takeIf { tab.hasPage }
+                            } else {
+                                null
+                            },
+                            onSaveSessionState = { bundle ->
+                                tab.webViewState = bundle
+                                tab.url = address
+                                tab.hasPage = hasPage
+                                session.persistTabs()
+                            },
+                            onLinkLongPress = { url -> longPressedLink = url },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
 
-            if (!hasPage) {
-                StartPage(
-                    bookmarks = session.bookmarks,
-                    recentPages = session.recentPages,
-                    searchEngine = searchEngine,
-                    onOpen = { url -> navigate(url) },
-                    onRemoveBookmark = session::removeBookmark,
-                    onEditBookmark = { editingBookmark = it },
-                    onAddBookmark = { showAddBookmark = true },
-                    onOpenHistory = { showHistorySheet = true },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surface),
-                )
+                    if (!hasPage) {
+                        StartPage(
+                            bookmarks = session.bookmarks,
+                            recentPages = session.recentPages,
+                            searchEngine = searchEngine,
+                            onOpen = { url -> navigate(url) },
+                            onRemoveBookmark = session::removeBookmark,
+                            onEditBookmark = { editingBookmark = it },
+                            onAddBookmark = { showAddBookmark = true },
+                            onOpenHistory = { showHistorySheet = true },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.surface),
+                        )
+                    }
+                }
+                if (pillPad > 0.dp) {
+                    Spacer(Modifier.height(pillPad))
+                }
             }
 
             if (links.isNotEmpty()) {
@@ -486,7 +494,7 @@ fun BrowserScreen(
                     onClick = { showSnifferSheet = true },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 96.dp),
+                        .padding(bottom = pillPad),
                 )
             }
         }
