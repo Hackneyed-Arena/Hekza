@@ -490,8 +490,11 @@ fun BrowserScreen(
                     if (!hasPage) {
                         StartPage(
                             searchEngine = searchEngine,
+                            bookmarks = session.bookmarks,
                             onOpen = { url -> navigate(url) },
                             onAddBookmark = { showAddBookmark = true },
+                            onRemoveBookmark = session::removeBookmark,
+                            onEditBookmark = { editingBookmark = it },
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(MaterialTheme.colorScheme.surface),
@@ -1070,13 +1073,16 @@ private fun SnifferPill(count: Int, onClick: () -> Unit, modifier: Modifier = Mo
 @Composable
 private fun StartPage(
     searchEngine: SearchEngine,
+    bookmarks: List<Bookmark>,
     onOpen: (String) -> Unit,
     onAddBookmark: () -> Unit,
+    onRemoveBookmark: (String) -> Unit,
+    onEditBookmark: (Bookmark) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     Box(
-        // Extra bottom padding lifts the search bar slightly above the exact
+        // Extra bottom padding lifts the content slightly above the exact
         // middle, like Chrome's start page.
         modifier = modifier
             .padding(horizontal = 20.dp)
@@ -1084,75 +1090,183 @@ private fun StartPage(
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
-                SearchEngineMark(
-                    engine = searchEngine,
-                    modifier = Modifier.size(20.dp),
-                )
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
-                        val q = query.trim()
-                        if (q.isNotEmpty()) onOpen(searchEngine.searchUrl(q))
-                    }),
-                    decorationBox = { inner ->
-                        Box {
-                            if (query.isEmpty()) {
-                                Text(
-                                    text = "Search or type URL",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SearchEngineMark(
+                        engine = searchEngine,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {
+                            val q = query.trim()
+                            if (q.isNotEmpty()) onOpen(searchEngine.searchUrl(q))
+                        }),
+                        decorationBox = { inner ->
+                            Box {
+                                if (query.isEmpty()) {
+                                    Text(
+                                        text = "Search or type URL",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                inner()
+                            }
+                        },
+                    )
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }, modifier = Modifier.size(28.dp)) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Clear",
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            FilledTonalButton(onClick = onAddBookmark, shape = CircleShape) {
+                Icon(
+                    Icons.Rounded.Bookmark,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Bookmark")
+            }
+
+            if (bookmarks.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    bookmarks.chunked(3).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            rowItems.forEach { bookmark ->
+                                HomeBookmarkTile(
+                                    bookmark = bookmark,
+                                    container = bookmarkContainer(bookmark.url.hashCode()),
+                                    onOpen = { onOpen(bookmark.url) },
+                                    onRemove = { onRemoveBookmark(bookmark.url) },
+                                    onEdit = { onEditBookmark(bookmark) },
+                                    modifier = Modifier.weight(1f),
                                 )
                             }
-                            inner()
+                            repeat(3 - rowItems.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
-                    },
-                )
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }, modifier = Modifier.size(28.dp)) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = "Clear",
-                            modifier = Modifier.size(18.dp),
-                        )
                     }
                 }
             }
         }
+    }
+}
 
-        FilledTonalButton(onClick = onAddBookmark, shape = CircleShape) {
-            Icon(
-                Icons.Rounded.Bookmark,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text("Bookmark")
+@Composable
+private fun bookmarkContainer(index: Int): Color = when (((index % 3) + 3) % 3) {
+    0 -> MaterialTheme.colorScheme.primaryContainer
+    1 -> MaterialTheme.colorScheme.secondaryContainer
+    else -> MaterialTheme.colorScheme.surfaceContainerHigh
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HomeBookmarkTile(
+    bookmark: Bookmark,
+    container: Color,
+    onOpen: () -> Unit,
+    onRemove: () -> Unit,
+    onEdit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(onClick = onOpen, onLongClick = onEdit),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = container,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ) {
+                    Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.Bookmark,
+                            null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = bookmark.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
+
+        Surface(
+            onClick = onRemove,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            ),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 4.dp, y = (-4).dp)
+                .size(20.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Rounded.Close,
+                    "Remove bookmark",
+                    modifier = Modifier.size(12.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
