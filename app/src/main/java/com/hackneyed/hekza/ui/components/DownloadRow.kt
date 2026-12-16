@@ -235,25 +235,6 @@ private fun DownloadRowContent(
                     active = active,
                     modifier = Modifier.padding(horizontal = 2.dp),
                 )
-            } else {
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.padding(horizontal = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        Icons.Rounded.Check,
-                        null,
-                        modifier = Modifier.size(12.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        "Saved to ${download.folderPath}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
         }
     }
