@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.print.PrintManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -59,6 +60,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -358,6 +360,20 @@ fun BrowserScreen(
                     runCatching { context.startActivity(Intent.createChooser(send, "Share link")) }
                 }
             },
+            onPrint = {
+                val webView = controller.webView
+                if (webView != null && hasPage) {
+                    val jobName = controller.title.ifBlank { "Hekza page" }
+                    runCatching {
+                        context.getSystemService(PrintManager::class.java)
+                            ?.print(
+                                jobName,
+                                webView.createPrintDocumentAdapter(jobName),
+                                null,
+                            )
+                    }
+                }
+            },
         )
 
         if (addressFocused && suggestions.isNotEmpty()) {
@@ -645,6 +661,7 @@ private fun BrowserTopBar(
     canShare: Boolean,
     onOpenExternal: () -> Unit,
     onShare: () -> Unit,
+    onPrint: () -> Unit,
 ) {
     val addressFocus = remember { FocusRequester() }
     Row(
@@ -869,6 +886,15 @@ private fun BrowserTopBar(
                     onClick = {
                         onMenuExpandedChange(false)
                         onShare()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Print") },
+                    leadingIcon = { Icon(Icons.Rounded.Print, null) },
+                    enabled = canShare,
+                    onClick = {
+                        onMenuExpandedChange(false)
+                        onPrint()
                     },
                 )
                 HorizontalDivider()
