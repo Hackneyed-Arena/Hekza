@@ -137,6 +137,11 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
         } else if (download.statusEnum != DownloadStatus.COMPLETED) {
             DownloadFiles.discard(context, download.targetUri)
         }
+        if (download.url.startsWith(DownloadFiles.BLOB_CACHE_PREFIX)) {
+            runCatching {
+                File(download.url.removePrefix(DownloadFiles.BLOB_CACHE_PREFIX)).delete()
+            }
+        }
         File(context.cacheDir, "stream_${download.id}").deleteRecursively()
         viewModelScope.launch { repository.delete(download.id) }
     }

@@ -18,6 +18,9 @@ import java.net.URLDecoder
 
 object DownloadFiles {
 
+    /** Prefix for locally cached `blob:` content; the rest is a file path. */
+    const val BLOB_CACHE_PREFIX = "blob-cache://"
+
     fun open(context: Context, download: DownloadEntity): DownloadDestination {
         val fileName = sanitizeFileName(download.fileName)
         val mime = download.mimeType.ifBlank { guessMimeType(fileName) }

@@ -39,7 +39,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -140,7 +142,7 @@ class DownloadManagerEngine(
             } finally {
                 speeds.update { it - id }
                 jobs.remove(id)
-                if (jobs.isEmpty()) DownloadService.stop(context)
+                if (jobs.isEmpty()) stopServiceWhenIdle()
             }
         }
 
@@ -152,6 +154,19 @@ class DownloadManagerEngine(
         // still stops it afterwards (start -> stop ordering is preserved).
         DownloadService.start(context)
         job.start()
+    }
+
+    /**
+     * A very short download can finish before the foreground service has even
+     * been created. Stopping it immediately would race the mandatory
+     * startForeground() call (and crash with ForegroundServiceDidNotStartInTime),
+     * so give the service a moment to come up first.
+     */
+    private fun stopServiceWhenIdle() {
+        scope.launch {
+            delay(SERVICE_STOP_GRACE_MS)
+            if (jobs.isEmpty()) DownloadService.stop(context)
+        }
     }
 
     fun pause(id: Long) {
@@ -183,7 +198,14 @@ class DownloadManagerEngine(
 
     /** Probe used by the confirmation sheet to show size/MIME/qualities. */
     suspend fun probe(url: String): ProbeResult = withContext(Dispatchers.IO) {
+        val blob = blobCacheFile(url)
         when {
+            blob != null -> ProbeResult(
+                contentLength = blob.length(),
+                supportsRanges = true,
+            )
+
+            url.startsWith(DownloadFiles.BLOB_CACHE_PREFIX) -> ProbeResult()
             HlsPlaylistParser.isHls(url) -> probeHls(url)
             DashParser.isDash(url) -> probeDash(url)
             else -> probeFile(url)
@@ -284,6 +306,12 @@ class DownloadManagerEngine(
         var targetUri: String? = download.targetUri
 
         try {
+            // Blob content lives in the app cache, captured from the page.
+            val blobFile = blobCacheFile(download.url)
+            if (download.url.startsWith(DownloadFiles.BLOB_CACHE_PREFIX) && blobFile == null) {
+                throw IOException("The generated file is no longer available")
+            }
+
             // Stream manifests are resolved before the destination is created:
             // the container type decides the final file name and MIME type.
             val requestedVariant = variantIndexFromUrl(download.url)
@@ -307,6 +335,8 @@ class DownloadManagerEngine(
                     download = download.copy(fileName = resolvedName, mimeType = stream.mimeType)
                     repository.update(download)
                 }
+            } else if (blobFile != null) {
+                total = blobFile.length()
             } else {
                 // Always probe: it yields the validator that detects a changed
                 // remote file before resuming into stale bytes.
@@ -358,6 +388,11 @@ class DownloadManagerEngine(
             destination.target.use { target ->
                 if (remoteChanged) target.truncate(0)
                 when {
+                    blobFile != null -> {
+                        finalTotal = copyLocalFile(id, blobFile, target)
+                        blobFile.delete()
+                    }
+
                     stream != null -> {
                         finalTotal = if (stream.hasSeparateAudio) {
                             assembler.assembleMuxed(
@@ -693,6 +728,57 @@ class DownloadManagerEngine(
         }
     }
 
+    /**
+     * Copies a locally cached `blob:` payload into the real destination while
+     * reporting progress like any other download.
+     */
+    private suspend fun copyLocalFile(
+        id: Long,
+        source: File,
+        target: RandomAccessTarget,
+    ): Long = withContext(Dispatchers.IO) {
+        val total = source.length()
+        var copied = 0L
+        var lastPersist = SystemClock.elapsedRealtime()
+        var lastBytes = 0L
+
+        RandomAccessFile(source, "r").use { input ->
+            val buffer = ByteArray(BUFFER_SIZE)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val read = input.read(buffer)
+                if (read == -1) break
+                target.writeAt(copied, buffer, read)
+                copied += read
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastPersist >= 700L) {
+                    val speed = ((copied - lastBytes) * 1000L /
+                        (now - lastPersist).coerceAtLeast(1L)).coerceAtLeast(0L)
+                    speeds.update { it + (id to speed) }
+                    repository.updateProgress(id, copied, total, speed, "")
+                    lastPersist = now
+                    lastBytes = copied
+                }
+            }
+        }
+        speeds.update { it - id }
+        copied
+    }
+
+    /**
+     * Resolves a `blob-cache://` URL to its file, only if it lives inside the
+     * app's blob cache (so a pasted URL cannot read arbitrary app files).
+     */
+    private fun blobCacheFile(url: String): File? {
+        if (!url.startsWith(DownloadFiles.BLOB_CACHE_PREFIX)) return null
+        val path = url.removePrefix(DownloadFiles.BLOB_CACHE_PREFIX)
+        val root = File(context.cacheDir, "blobs").canonicalFile
+        val candidate = runCatching { File(path).canonicalFile }.getOrNull() ?: return null
+        return candidate.takeIf {
+            it.exists() && it.path.startsWith(root.path + File.separator)
+        }
+    }
+
     private fun isUnmetered(): Boolean {
         val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return false
         val network = connectivity.activeNetwork ?: return false
@@ -713,6 +799,7 @@ class DownloadManagerEngine(
         private const val BUFFER_SIZE = 64 * 1024
         private const val MAX_SEGMENT_RETRIES = 3
         private const val RETRY_BASE_DELAY_MS = 800L
+        private const val SERVICE_STOP_GRACE_MS = 2_500L
         const val WAITING_FOR_WIFI = "Waiting for Wi-Fi"
     }
 }

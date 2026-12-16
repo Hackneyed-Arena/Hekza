@@ -25,6 +25,8 @@ import android.webkit.JsResult
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
 import android.webkit.CookieManager
+import com.hackneyed.hekza.downloader.DownloadFiles
+import org.json.JSONObject
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -41,6 +43,97 @@ import java.io.File
 private const val DESKTOP_USER_AGENT =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +
         "Chrome/131.0.0.0 Safari/537.36"
+
+/** Pulls a blob URL out of the page and streams it into [BlobDownloadBridge]. */
+private fun blobFetchScript(
+    blobUrl: String,
+    suggestedName: String?,
+    mimeType: String?,
+): String {
+    val url = JSONObject.quote(blobUrl)
+    val name = JSONObject.quote(suggestedName.orEmpty())
+    val mime = JSONObject.quote(mimeType.orEmpty())
+    val bridge = BlobDownloadBridge.JS_NAME
+    return """
+        (async function() {
+          const url = $url;
+          try {
+            const response = await fetch(url);
+            const blob = await response.blob();
+            let name = $name;
+            if (!name) {
+              const el = document.activeElement;
+              if (el && el.download) name = el.download;
+            }
+            if (!name) name = 'download_' + Date.now();
+            $bridge.start(name, $mime || blob.type || 'application/octet-stream');
+            const chunkSize = 1024 * 1024;
+            for (let start = 0; start < blob.size; start += chunkSize) {
+              const slice = blob.slice(start, start + chunkSize);
+              const reader = new FileReader();
+              const dataUrl = await new Promise(function(resolve, reject) {
+                reader.onload = function() { resolve(reader.result); };
+                reader.onerror = function() { reject(reader.error); };
+                reader.readAsDataURL(slice);
+              });
+              $bridge.append(String(dataUrl).split(',')[1]);
+            }
+            $bridge.finish();
+          } catch (e) {
+            $bridge.fail(String(e));
+          }
+        })();
+    """.trimIndent()
+}
+
+/**
+ * Injected on every page: intercepts blob: download anchors (user or
+ * programmatic clicks), because WebView does not report them to the download
+ * listener on all devices.
+ */
+private fun blobHookScript(): String {
+    val bridge = BlobDownloadBridge.JS_NAME
+    return """
+        (function() {
+          if (window.__hekzaBlobHook) return;
+          window.__hekzaBlobHook = true;
+          window.__hekzaFetchBlob = async function(url, name) {
+            const bridge = window.$bridge;
+            if (!bridge) return;
+            try {
+              const response = await fetch(url);
+              const blob = await response.blob();
+              if (!name) name = 'download_' + Date.now();
+              bridge.start(name, blob.type || 'application/octet-stream');
+              const chunkSize = 1024 * 1024;
+              for (let start = 0; start < blob.size; start += chunkSize) {
+                const slice = blob.slice(start, start + chunkSize);
+                const reader = new FileReader();
+                const dataUrl = await new Promise(function(resolve, reject) {
+                  reader.onload = function() { resolve(reader.result); };
+                  reader.onerror = function() { reject(reader.error); };
+                  reader.readAsDataURL(slice);
+                });
+                bridge.append(String(dataUrl).split(',')[1]);
+              }
+              bridge.finish();
+            } catch (e) {
+              bridge.fail(String(e));
+            }
+          };
+          document.addEventListener('click', function(event) {
+            const path = event.composedPath ? event.composedPath() : [event.target];
+            for (const node of path) {
+              if (node && node.tagName === 'A' && node.href && node.href.indexOf('blob:') === 0) {
+                event.preventDefault();
+                window.__hekzaFetchBlob(node.href, node.download || '');
+                return;
+              }
+            }
+          }, true);
+        })();
+    """.trimIndent()
+}
 
 /**
  * Imperative bridge to the underlying WebView, exposed as Compose state for
@@ -408,6 +501,7 @@ fun LinkSnifferWebView(
     permissionHost: PagePermissionHost,
     desktopMode: Boolean = false,
     privateMode: Boolean = false,
+    blobBridge: BlobDownloadBridge? = null,
     restoredState: Bundle? = null,
     initialUrl: String? = null,
     onSaveSessionState: ((Bundle) -> Unit)? = null,
@@ -452,6 +546,8 @@ fun LinkSnifferWebView(
                     CookieManager.getInstance().setAcceptCookie(true)
                 }
                 if (desktopMode) settings.userAgentString = DESKTOP_USER_AGENT
+
+                blobBridge?.let { addJavascriptInterface(it, BlobDownloadBridge.JS_NAME) }
 
                 setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
                     controller.onFindResult(activeMatchOrdinal, numberOfMatches)
@@ -609,6 +705,9 @@ fun LinkSnifferWebView(
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
                         controller.onFinished(url.orEmpty())
+                        if (blobBridge != null) {
+                            view?.evaluateJavascript(blobHookScript(), null)
+                        }
                     }
 
                     override fun doUpdateVisitedHistory(
@@ -645,7 +744,22 @@ fun LinkSnifferWebView(
 
                 // Layer 1: direct downloads / attachments.
                 setDownloadListener { url, _, contentDisposition, mimeType, contentLength ->
-                    sniffer.offerDownload(url, contentDisposition, mimeType, contentLength)
+                    if (url.startsWith("blob:") && blobBridge != null) {
+                        // Blob URLs only exist inside the page: ask the page
+                        // to stream the content to the JS bridge.
+                        evaluateJavascript(
+                            blobFetchScript(
+                                blobUrl = url,
+                                suggestedName = DownloadFiles.parseContentDisposition(
+                                    contentDisposition,
+                                ),
+                                mimeType = mimeType,
+                            ),
+                            null,
+                        )
+                    } else {
+                        sniffer.offerDownload(url, contentDisposition, mimeType, contentLength)
+                    }
                 }
 
                 // Restore a previous session (tab switch or rotation), or
@@ -663,6 +777,7 @@ fun LinkSnifferWebView(
             fileChooser.cancel()
             permissionHost.cancel()
             jsDialogs.cancel()
+            blobBridge?.discard()
             val bundle = Bundle()
             view.saveState(bundle)
             onSaveSessionState?.invoke(bundle)

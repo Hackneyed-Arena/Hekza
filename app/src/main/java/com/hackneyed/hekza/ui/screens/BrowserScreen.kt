@@ -109,6 +109,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hackneyed.hekza.browser.BrowserController
 import com.hackneyed.hekza.browser.BrowserTab
 import com.hackneyed.hekza.browser.BrowserViewModel
+import com.hackneyed.hekza.browser.BlobDownloadBridge
 import com.hackneyed.hekza.browser.Bookmark
 import com.hackneyed.hekza.browser.FileChooserHost
 import com.hackneyed.hekza.browser.FullscreenState
@@ -139,6 +140,19 @@ fun BrowserScreen(
     val fileChooser = remember { FileChooserHost() }
     val permissionHost = remember { PagePermissionHost() }
     val context = LocalContext.current
+    val blobBridge = remember {
+        BlobDownloadBridge(context.cacheDir) { url, fileName, mimeType, size ->
+            sniffer.offer(
+                SniffedLink(
+                    url = url,
+                    fileName = fileName,
+                    mimeType = mimeType,
+                    sizeBytes = size,
+                    source = SniffSource.DOWNLOAD,
+                ),
+            )
+        }
+    }
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) { result ->
@@ -382,6 +396,7 @@ fun BrowserScreen(
                     permissionHost = permissionHost,
                     desktopMode = tab.desktopMode,
                     privateMode = tab.privateMode,
+                    blobBridge = blobBridge,
                     restoredState = tab.webViewState,
                     initialUrl = if (tab.webViewState == null) {
                         tab.url.takeIf { tab.hasPage }
