@@ -73,6 +73,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -156,6 +157,7 @@ fun BrowserScreen(
     searchEngine: SearchEngine,
     navExpanded: Boolean = true,
     adBlockEnabled: Boolean = true,
+    onSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val session: BrowserViewModel = viewModel()
@@ -348,6 +350,7 @@ fun BrowserScreen(
                 sniffer.reset()
             },
             onHistory = { showHistorySheet = true },
+            onSettings = onSettings,
             onClearBrowsingData = { showClearDataDialog = true },
             onNewPrivateTab = {
                 session.newPrivateTab()
@@ -735,6 +738,7 @@ private fun BrowserTopBar(
     onTabsClick: () -> Unit,
     onNewTab: () -> Unit,
     onHistory: () -> Unit,
+    onSettings: () -> Unit,
     onClearBrowsingData: () -> Unit,
     onNewPrivateTab: () -> Unit,
     privateMode: Boolean,
@@ -956,6 +960,7 @@ private fun BrowserTopBar(
             DropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { onMenuExpandedChange(false) },
+                shape = RoundedCornerShape(24.dp),
             ) {
                 DropdownMenuItem(
                     text = { Text("New tab") },
@@ -1030,6 +1035,14 @@ private fun BrowserTopBar(
                     },
                 )
                 HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text("Settings") },
+                    leadingIcon = { Icon(Icons.Rounded.Tune, null) },
+                    onClick = {
+                        onMenuExpandedChange(false)
+                        onSettings()
+                    },
+                )
                 DropdownMenuItem(
                     text = { Text("Clear browsing data") },
                     leadingIcon = { Icon(Icons.Rounded.DeleteSweep, null) },

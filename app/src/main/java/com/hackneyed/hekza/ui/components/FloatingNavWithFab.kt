@@ -112,7 +112,8 @@ fun FloatingNavWithFab(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        HekzaTab.entries.forEach { tab ->
+                        // Settings lives in each screen's overflow menu.
+                        HekzaTab.entries.filter { it != HekzaTab.SETTINGS }.forEach { tab ->
                             NavPill(
                                 tab = tab,
                                 selected = tab == selected,

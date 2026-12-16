@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -74,6 +76,7 @@ fun FilesScreen(
     onDelete: (DownloadEntity, Boolean) -> Unit,
     onPauseAll: () -> Unit,
     onResumeAll: () -> Unit,
+    onSettings: () -> Unit,
     onAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -135,7 +138,7 @@ fun FilesScreen(
                     },
                 ) {
                     Icon(
-                        imageVector = if (searchExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
+                        imageVector = Icons.Rounded.Search,
                         contentDescription = "Search",
                     )
                 }
@@ -148,6 +151,7 @@ fun FilesScreen(
                     DropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
+                        shape = RoundedCornerShape(24.dp),
                     ) {
                         DropdownMenuItem(
                             text = { Text(if (hasActive) "Pause all" else "Resume all") },
@@ -160,6 +164,14 @@ fun FilesScreen(
                             onClick = {
                                 menuExpanded = false
                                 if (hasActive) onPauseAll() else onResumeAll()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Settings") },
+                            leadingIcon = { Icon(Icons.Rounded.Tune, null) },
+                            onClick = {
+                                menuExpanded = false
+                                onSettings()
                             },
                         )
                         DropdownMenuItem(

@@ -46,12 +46,6 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
     val popupState = remember { PopupWindowState() }
     val browserSession: BrowserViewModel = viewModel()
 
-    // The navigation capsule starts hidden while browsing so pages get the
-    // full height, and it tucks away again whenever the browser is reopened.
-    LaunchedEffect(tab) {
-        if (tab == HekzaTab.BROWSER) navExpanded = false
-    }
-
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val aggregateSpeed by viewModel.aggregateSpeed.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -76,6 +70,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     onDelete = viewModel::delete,
                     onPauseAll = viewModel::pauseAll,
                     onResumeAll = viewModel::resumeAll,
+                    onSettings = { tab = HekzaTab.SETTINGS },
                     onAbout = { showAbout = true },
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -90,6 +85,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     searchEngine = SearchEngine.fromId(settings.searchEngine),
                     adBlockEnabled = settings.adBlock,
                     navExpanded = navExpanded,
+                    onSettings = { tab = HekzaTab.SETTINGS },
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -108,7 +104,12 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
 
             FloatingNavWithFab(
                 selected = tab,
-                onSelect = { tab = it },
+                onSelect = { next ->
+                    // Collapse before switching so the browser's first frame
+                    // already has the full-height layout (no content jump).
+                    if (next == HekzaTab.BROWSER) navExpanded = false
+                    tab = next
+                },
                 onFabClick = { showAddLink = true },
                 leading = if (tab == HekzaTab.BROWSER) {
                     { BrowserHistoryPill(browserSession.currentTab?.controller) }
