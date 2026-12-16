@@ -16,6 +16,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -105,6 +106,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
@@ -387,6 +389,17 @@ fun BrowserScreen(
                                 webView.createPrintDocumentAdapter(jobName),
                                 null,
                             )
+                    }
+                }
+            },
+            onSwipeTab = { delta ->
+                val tabs = session.tabs
+                val current = session.currentTab?.id
+                if (tabs.size > 1 && current != null) {
+                    val index = tabs.indexOfFirst { it.id == current }.coerceAtLeast(0)
+                    val next = (index + delta).coerceIn(0, tabs.lastIndex)
+                    if (next != index) {
+                        session.selectTab(tabs[next].id)
                     }
                 }
             },
@@ -725,6 +738,7 @@ private fun BrowserTopBar(
     onOpenExternal: () -> Unit,
     onShare: () -> Unit,
     onPrint: () -> Unit,
+    onSwipeTab: (Int) -> Unit,
 ) {
     val addressFocus = remember { FocusRequester() }
     var fieldValue by remember { mutableStateOf(TextFieldValue(address)) }
@@ -742,6 +756,8 @@ private fun BrowserTopBar(
             fieldValue = fieldValue.copy(selection = TextRange(0, fieldValue.text.length))
         }
     }
+    var tabSwipeTotal by remember { mutableStateOf(0f) }
+    var tabSwipeHandled by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -759,7 +775,27 @@ private fun BrowserTopBar(
         }
 
         Surface(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .pointerInput(addressHasFocus) {
+                    if (addressHasFocus) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { tabSwipeTotal = 0f; tabSwipeHandled = false },
+                        onDragEnd = { tabSwipeTotal = 0f; tabSwipeHandled = false },
+                        onDragCancel = { tabSwipeTotal = 0f; tabSwipeHandled = false },
+                        onHorizontalDrag = { _, amount ->
+                            if (tabSwipeHandled) return@detectHorizontalDragGestures
+                            tabSwipeTotal += amount
+                            if (tabSwipeTotal > 80f) {
+                                tabSwipeHandled = true
+                                onSwipeTab(-1)
+                            } else if (tabSwipeTotal < -80f) {
+                                tabSwipeHandled = true
+                                onSwipeTab(1)
+                            }
+                        },
+                    )
+                },
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
@@ -777,44 +813,49 @@ private fun BrowserTopBar(
                     modifier = Modifier.size(15.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                BasicTextField(
-                    value = fieldValue,
-                    onValueChange = { value ->
-                        fieldValue = value
-                        onAddressChange(value.text)
-                    },
+                Box(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 8.dp, vertical = 10.dp)
-                        .focusRequester(addressFocus)
-                        .onFocusChanged { focusState ->
-                            onAddressFocusChange(focusState.isFocused)
-                            addressHasFocus = focusState.isFocused
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                ) {
+                    BasicTextField(
+                        value = fieldValue,
+                        onValueChange = { value ->
+                            fieldValue = value
+                            onAddressChange(value.text)
                         },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Uri,
-                        imeAction = ImeAction.Go,
-                    ),
-                    keyboardActions = KeyboardActions(onGo = { onNavigate() }),
-                    decorationBox = { inner ->
-                        Box {
-                            if (fieldValue.text.isEmpty()) {
-                                Text(
-                                    text = "Search or enter URL…",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(addressFocus)
+                            .onFocusChanged { focusState ->
+                                onAddressFocusChange(focusState.isFocused)
+                                addressHasFocus = focusState.isFocused
+                            },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Uri,
+                            imeAction = ImeAction.Go,
+                        ),
+                        keyboardActions = KeyboardActions(onGo = { onNavigate() }),
+                        decorationBox = { inner ->
+                            Box {
+                                if (fieldValue.text.isEmpty()) {
+                                    Text(
+                                        text = "Search or enter URL…",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                                inner()
                             }
-                            inner()
-                        }
-                    },
-                )
+                        },
+                    )
+                }
                 if (address.isNotEmpty()) {
                     IconButton(
                         onClick = {
