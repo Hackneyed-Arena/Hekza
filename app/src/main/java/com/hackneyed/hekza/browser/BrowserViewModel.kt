@@ -162,6 +162,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         prefs.edit { remove(KEY_RECENTS) }
     }
 
+    fun removeHistoryEntry(url: String) {
+        val updated = recentPages.filterNot { it == url }
+        if (updated == recentPages) return
+        recentPages = updated
+        prefs.edit {
+            if (updated.isEmpty()) remove(KEY_RECENTS) else putString(KEY_RECENTS, updated.joinToString("\n"))
+        }
+    }
+
     fun isBookmarked(url: String): Boolean = bookmarks.any { it.url == url }
 
     fun toggleBookmark(title: String, url: String) {

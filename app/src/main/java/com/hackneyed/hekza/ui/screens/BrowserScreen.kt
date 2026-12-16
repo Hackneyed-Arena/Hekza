@@ -487,6 +487,7 @@ fun BrowserScreen(
                 navigate(url)
             },
             onClear = session::clearHistory,
+            onRemove = session::removeHistoryEntry,
             onDismiss = { showHistorySheet = false },
         )
     }
@@ -1306,6 +1307,7 @@ private fun HistorySheet(
     entries: List<String>,
     onOpen: (String) -> Unit,
     onClear: () -> Unit,
+    onRemove: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -1371,12 +1373,17 @@ private fun HistorySheet(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Icon(
-                                    Icons.Rounded.ChevronRight,
-                                    null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                IconButton(
+                                    onClick = { onRemove(url) },
+                                    modifier = Modifier.size(28.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        "Remove from history",
+                                        modifier = Modifier.size(14.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
