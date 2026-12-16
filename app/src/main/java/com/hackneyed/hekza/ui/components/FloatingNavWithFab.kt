@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,31 +70,27 @@ fun FloatingNavWithFab(
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .height(56.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.End,
     ) {
         AnimatedVisibility(
             visible = !collapsible || expanded,
-            modifier = Modifier.weight(1f),
             // Slide + fade instead of animating width: a width animation clips
             // the capsule's shadow into a visible rectangle while it runs.
             enter = slideInHorizontally(
-                initialOffsetX = { it },
+                initialOffsetX = { -it },
                 animationSpec = tween(240, easing = FastOutSlowInEasing),
             ) + fadeIn(tween(180)),
             exit = slideOutHorizontally(
-                targetOffsetX = { it },
+                targetOffsetX = { -it },
                 animationSpec = tween(200, easing = FastOutSlowInEasing),
             ) + fadeOut(tween(140)),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 leading?.invoke()
 
                 Surface(
-                    modifier = Modifier.weight(1f),
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f),
                     tonalElevation = 3.dp,
@@ -125,8 +120,9 @@ fun FloatingNavWithFab(
             }
         }
 
+        Spacer(Modifier.weight(1f))
+
         if (collapsible) {
-            Spacer(Modifier.width(10.dp))
             val arrowRotation by animateFloatAsState(
                 targetValue = if (expanded) 180f else 0f,
                 animationSpec = tween(240, easing = FastOutSlowInEasing),
