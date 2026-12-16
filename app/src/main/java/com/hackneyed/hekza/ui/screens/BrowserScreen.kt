@@ -90,6 +90,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -113,10 +114,12 @@ import com.hackneyed.hekza.browser.JsDialogType
 import com.hackneyed.hekza.browser.LinkSnifferState
 import com.hackneyed.hekza.browser.LinkSnifferWebView
 import com.hackneyed.hekza.browser.PagePermissionHost
+import com.hackneyed.hekza.browser.SearchSuggestions
 import com.hackneyed.hekza.browser.SniffedLink
 import com.hackneyed.hekza.browser.SniffSource
 import com.hackneyed.hekza.ui.components.fileVisualFor
 import com.hackneyed.hekza.util.Format
+import kotlinx.coroutines.delay
 
 @Composable
 fun BrowserScreen(
@@ -165,6 +168,9 @@ fun BrowserScreen(
     var showTabsSheet by rememberSaveable { mutableStateOf(false) }
     var showHistorySheet by rememberSaveable { mutableStateOf(false) }
     var showAddBookmark by rememberSaveable { mutableStateOf(false) }
+    var suggestions by remember { mutableStateOf<List<AddressSuggestion>>(emptyList()) }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(tab.id) { sniffer.reset() }
 
@@ -188,6 +194,41 @@ fun BrowserScreen(
         if (hasPage && controller.currentUrl.startsWith("http")) {
             session.recordVisit(controller.currentUrl)
         }
+    }
+
+    // Omnibox suggestions: action row + local matches + debounced query
+    // completions from the search engine.
+    LaunchedEffect(address, addressFocused) {
+        if (!addressFocused || address.isBlank()) {
+            suggestions = emptyList()
+            return@LaunchedEffect
+        }
+        val query = address.trim()
+        val looksLikeUrl = !query.contains(' ') && query.contains('.')
+        val action = AddressSuggestion(
+            title = if (looksLikeUrl) "Go to $query" else "Search for \"$query\"",
+            subtitle = if (looksLikeUrl) query else "Google Search",
+            url = normalizeAddress(query),
+            kind = if (looksLikeUrl) SuggestionKind.Go else SuggestionKind.Search,
+        )
+        val local = localSuggestions(query, session.bookmarks, session.recentPages)
+        suggestions = (listOf(action) + local).distinctBy { it.url }.take(MAX_SUGGESTIONS)
+
+        if (looksLikeUrl) return@LaunchedEffect
+        delay(SUGGEST_DEBOUNCE_MS)
+        val remote = SearchSuggestions.fetch(query)
+        suggestions = (
+            listOf(action) +
+                local +
+                remote.map { text ->
+                    AddressSuggestion(
+                        title = text,
+                        subtitle = "Google Search",
+                        url = searchUrl(text),
+                        kind = SuggestionKind.Search,
+                    )
+                }
+            ).distinctBy { it.url }.take(MAX_SUGGESTIONS)
     }
 
     BackHandler(enabled = hasPage && controller.canGoBack) { controller.back() }
@@ -228,7 +269,11 @@ fun BrowserScreen(
             },
             onAddressChange = { address = it },
             onAddressFocusChange = { addressFocused = it },
-            onNavigate = { navigate(address) },
+            onNavigate = {
+                navigate(address)
+                addressFocused = false
+                focusManager.clearFocus()
+            },
             onBookmarkClick = {
                 val url = controller.currentUrl.ifBlank { address }
                 if (url.isNotBlank()) {
@@ -252,6 +297,20 @@ fun BrowserScreen(
                 controller.applyDesktopMode(tab.desktopMode)
             },
         )
+
+        if (addressFocused && suggestions.isNotEmpty()) {
+            AddressSuggestions(
+                suggestions = suggestions,
+                onClick = { suggestion ->
+                    address = suggestion.url
+                    addressFocused = false
+                    suggestions = emptyList()
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                    navigate(suggestion.url)
+                },
+            )
+        }
 
         // Subtle top loading line (2dp).
         Box(
@@ -1316,6 +1375,117 @@ private fun FindInPageBar(
         }
         IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
             Icon(Icons.Rounded.Close, "Close find", modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+private enum class SuggestionKind { Go, Search, Bookmark, History }
+
+private data class AddressSuggestion(
+    val title: String,
+    val subtitle: String,
+    val url: String,
+    val kind: SuggestionKind,
+)
+
+private const val MAX_SUGGESTIONS = 6
+private const val SUGGEST_DEBOUNCE_MS = 250L
+
+private fun searchUrl(query: String): String =
+    "https://www.google.com/search?q=" + Uri.encode(query)
+
+private fun localSuggestions(
+    query: String,
+    bookmarks: List<Bookmark>,
+    history: List<String>,
+): List<AddressSuggestion> {
+    val needle = query.lowercase()
+    val result = mutableListOf<AddressSuggestion>()
+
+    bookmarks
+        .filter {
+            it.title.lowercase().contains(needle) || it.url.lowercase().contains(needle)
+        }
+        .take(3)
+        .forEach {
+            result += AddressSuggestion(
+                title = it.title,
+                subtitle = pageHost(it.url),
+                url = it.url,
+                kind = SuggestionKind.Bookmark,
+            )
+        }
+
+    history
+        .filter { it.lowercase().contains(needle) }
+        .take(3)
+        .forEach { url ->
+            if (result.none { it.url == url }) {
+                result += AddressSuggestion(
+                    title = pageTitle(url),
+                    subtitle = url,
+                    url = url,
+                    kind = SuggestionKind.History,
+                )
+            }
+        }
+    return result
+}
+
+@Composable
+private fun AddressSuggestions(
+    suggestions: List<AddressSuggestion>,
+    onClick: (AddressSuggestion) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 3.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 2.dp),
+    ) {
+        Column {
+            suggestions.forEach { suggestion ->
+                Surface(
+                    onClick = { onClick(suggestion) },
+                    color = Color.Transparent,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = when (suggestion.kind) {
+                                SuggestionKind.Go -> Icons.Rounded.Public
+                                SuggestionKind.Search -> Icons.Rounded.Search
+                                SuggestionKind.Bookmark -> Icons.Rounded.Bookmark
+                                SuggestionKind.History -> Icons.Rounded.History
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = suggestion.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = suggestion.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
