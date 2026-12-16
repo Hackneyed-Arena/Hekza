@@ -465,6 +465,7 @@ private fun BrowserTopBar(
     desktopEnabled: Boolean,
     onToggleDesktop: () -> Unit,
 ) {
+    val addressFocus = remember { FocusRequester() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -502,6 +503,7 @@ private fun BrowserTopBar(
                     modifier = Modifier
                         .weight(1f)
                         .padding(horizontal = 8.dp, vertical = 10.dp)
+                        .focusRequester(addressFocus)
                         .onFocusChanged { onAddressFocusChange(it.isFocused) },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
@@ -527,6 +529,22 @@ private fun BrowserTopBar(
                         }
                     },
                 )
+                if (address.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            onAddressChange("")
+                            addressFocus.requestFocus()
+                        },
+                        modifier = Modifier.size(26.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            "Clear address",
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 if (hasPage) {
                     IconButton(onClick = onBookmarkClick, modifier = Modifier.size(30.dp)) {
                         Icon(
