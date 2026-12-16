@@ -534,6 +534,7 @@ fun LinkSnifferWebView(
     initialUrl: String? = null,
     onSaveSessionState: ((Bundle) -> Unit)? = null,
     onLinkLongPress: ((String) -> Unit)? = null,
+    onDownloadRequest: ((SniffedLink) -> Unit)? = null,
     openBlankLinksInPlace: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -684,12 +685,19 @@ fun LinkSnifferWebView(
                             }
 
                             setDownloadListener { url, _, contentDisposition, mimeType, contentLength ->
-                                sniffer.offerDownload(
+                                val link = LinkSniffer.fromDownload(
                                     url,
                                     contentDisposition,
                                     mimeType,
                                     contentLength,
                                 )
+                                if (link != null) {
+                                    if (onDownloadRequest != null) {
+                                        onDownloadRequest(link)
+                                    } else {
+                                        sniffer.offer(link)
+                                    }
+                                }
                                 // The popup only existed to reach the file;
                                 // close it instead of leaving a blank sheet.
                                 popupState.close()
@@ -882,7 +890,21 @@ fun LinkSnifferWebView(
                             null,
                         )
                     } else {
-                        sniffer.offerDownload(url, contentDisposition, mimeType, contentLength)
+                        val link = LinkSniffer.fromDownload(
+                            url,
+                            contentDisposition,
+                            mimeType,
+                            contentLength,
+                        )
+                        // A clicked download link goes straight to the
+                        // confirmation sheet instead of the sniffer pill.
+                        if (link != null) {
+                            if (onDownloadRequest != null) {
+                                onDownloadRequest(link)
+                            } else {
+                                sniffer.offer(link)
+                            }
+                        }
                     }
                 }
 

@@ -170,7 +170,7 @@ fun BrowserScreen(
     val context = LocalContext.current
     val blobBridge = remember {
         BlobDownloadBridge(context.cacheDir) { url, fileName, mimeType, size ->
-            sniffer.offer(
+            onGet(
                 SniffedLink(
                     url = url,
                     fileName = fileName,
@@ -488,6 +488,11 @@ fun BrowserScreen(
                                 session.persistTabs()
                             },
                             onLinkLongPress = { url -> longPressedLink = url },
+                            onDownloadRequest = { link ->
+                                // The click supersedes any sniffed copy.
+                                sniffer.remove(link)
+                                onGet(link)
+                            },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
