@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.History
@@ -111,6 +113,7 @@ import com.hackneyed.hekza.browser.BrowserTab
 import com.hackneyed.hekza.browser.BrowserViewModel
 import com.hackneyed.hekza.browser.BlobDownloadBridge
 import com.hackneyed.hekza.browser.Bookmark
+import com.hackneyed.hekza.browser.BrowsingDataCleaner
 import com.hackneyed.hekza.browser.FileChooserHost
 import com.hackneyed.hekza.browser.FullscreenState
 import com.hackneyed.hekza.browser.JsDialog
@@ -188,6 +191,7 @@ fun BrowserScreen(
     var showTabsSheet by rememberSaveable { mutableStateOf(false) }
     var showHistorySheet by rememberSaveable { mutableStateOf(false) }
     var showAddBookmark by rememberSaveable { mutableStateOf(false) }
+    var showClearDataDialog by remember { mutableStateOf(false) }
     var suggestions by remember { mutableStateOf<List<AddressSuggestion>>(emptyList()) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -313,6 +317,7 @@ fun BrowserScreen(
                 sniffer.reset()
             },
             onHistory = { showHistorySheet = true },
+            onClearBrowsingData = { showClearDataDialog = true },
             onNewPrivateTab = {
                 session.newPrivateTab()
                 sniffer.reset()
@@ -520,6 +525,38 @@ fun BrowserScreen(
             },
         )
     }
+
+    if (showClearDataDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDataDialog = false },
+            title = { Text("Clear browsing data?") },
+            text = {
+                Text(
+                    "Removes cookies, site data, the page cache and browsing " +
+                        "history. Bookmarks and downloads are kept.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        BrowsingDataCleaner.clear(controller.webView)
+                        session.clearHistory()
+                        showClearDataDialog = false
+                        Toast.makeText(
+                            context,
+                            "Browsing data cleared",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                ) {
+                    Text("Clear")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDataDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -574,6 +611,7 @@ private fun BrowserTopBar(
     onTabsClick: () -> Unit,
     onNewTab: () -> Unit,
     onHistory: () -> Unit,
+    onClearBrowsingData: () -> Unit,
     onNewPrivateTab: () -> Unit,
     privateMode: Boolean,
     onFindInPage: () -> Unit,
@@ -806,6 +844,15 @@ private fun BrowserTopBar(
                     onClick = {
                         onMenuExpandedChange(false)
                         onShare()
+                    },
+                )
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text("Clear browsing data") },
+                    leadingIcon = { Icon(Icons.Rounded.DeleteSweep, null) },
+                    onClick = {
+                        onMenuExpandedChange(false)
+                        onClearBrowsingData()
                     },
                 )
             }
