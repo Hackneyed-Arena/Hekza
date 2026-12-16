@@ -131,16 +131,15 @@ fun FilesScreen(
                 }
             },
             navigationIcon = {
-                IconButton(
-                    onClick = {
-                        searchExpanded = !searchExpanded
-                        if (!searchExpanded) query = ""
-                    },
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "Search",
-                    )
+                // The lens hides while the search bar is open; the bar's own
+                // close button brings it back.
+                if (!searchExpanded) {
+                    IconButton(onClick = { searchExpanded = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Search",
+                        )
+                    }
                 }
             },
             actions = {
@@ -200,14 +199,21 @@ fun FilesScreen(
                     .padding(horizontal = 16.dp, vertical = 4.dp),
                 placeholder = { Text("Filter by filename…") },
                 leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                trailingIcon = if (query.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Rounded.Close, "Clear")
-                        }
+                trailingIcon = {
+                    IconButton(
+                        onClick = {
+                            if (query.isNotEmpty()) {
+                                query = ""
+                            } else {
+                                searchExpanded = false
+                            }
+                        },
+                    ) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            if (query.isNotEmpty()) "Clear" else "Close search",
+                        )
                     }
-                } else {
-                    null
                 },
                 singleLine = true,
                 shape = CircleShape,
