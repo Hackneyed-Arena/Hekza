@@ -527,6 +527,9 @@ fun LinkSnifferWebView(
                     mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     useWideViewPort = true
                     loadWithOverviewMode = true
+                    setSupportZoom(true)
+                    builtInZoomControls = true
+                    displayZoomControls = false
                     setSupportMultipleWindows(true)
                     javaScriptCanOpenWindowsAutomatically = true
                     @Suppress("DEPRECATION")
