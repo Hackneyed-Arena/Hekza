@@ -73,6 +73,18 @@ class BrowserController {
         webView?.reload()
     }
 
+    fun stopLoading() {
+        webView?.stopLoading()
+    }
+
+    /** Pauses any media element, used when returning to the start page. */
+    fun pauseMedia() {
+        webView?.evaluateJavascript(
+            "document.querySelectorAll('audio,video').forEach(function(m){m.pause()})",
+            null,
+        )
+    }
+
     /** Saves the back/forward list and current page for later restoration. */
     fun saveState(into: Bundle): Boolean {
         val view = webView ?: return false

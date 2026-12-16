@@ -13,7 +13,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -22,13 +25,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.hackneyed.hekza.browser.BrowserController
 import com.hackneyed.hekza.ui.HekzaTab
 
 /**
  * Detached floating navigation capsule plus a squircle FAB.
  *
  * The pill scrolls horizontally so adding tabs can never squish the labels or
- * push the FAB off-screen.
+ * push the FAB off-screen. On the browser screen a compact history pill is
+ * shown before it and the FAB is hidden.
  */
 @Composable
 fun FloatingNavWithFab(
@@ -36,6 +41,8 @@ fun FloatingNavWithFab(
     onSelect: (HekzaTab) -> Unit,
     onFabClick: () -> Unit,
     modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
+    showFab: Boolean = true,
 ) {
     Row(
         modifier = modifier
@@ -44,6 +51,8 @@ fun FloatingNavWithFab(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        leading?.invoke()
+
         Surface(
             modifier = Modifier.weight(1f),
             shape = CircleShape,
@@ -72,20 +81,65 @@ fun FloatingNavWithFab(
             }
         }
 
-        Surface(
-            onClick = onFabClick,
-            modifier = Modifier.size(48.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            tonalElevation = 3.dp,
-            shadowElevation = 8.dp,
+        if (showFab) {
+            Surface(
+                onClick = onFabClick,
+                modifier = Modifier.size(48.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                tonalElevation = 3.dp,
+                shadowElevation = 8.dp,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Add download",
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Compact back/forward pill shown beside the app navigation on the browser. */
+@Composable
+fun BrowserHistoryPill(controller: BrowserController?) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f),
+        tonalElevation = 3.dp,
+        shadowElevation = 8.dp,
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            IconButton(
+                onClick = { controller?.back() },
+                enabled = controller?.canGoBack == true,
+                modifier = Modifier.size(36.dp),
+            ) {
                 Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = "Add download",
-                    modifier = Modifier.size(22.dp),
+                    Icons.Rounded.ArrowBack,
+                    "Back",
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            IconButton(
+                onClick = { controller?.forward() },
+                enabled = controller?.canGoForward == true,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    Icons.Rounded.ArrowForward,
+                    "Forward",
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }

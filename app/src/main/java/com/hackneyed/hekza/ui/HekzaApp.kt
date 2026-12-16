@@ -15,11 +15,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hackneyed.hekza.browser.BrowserViewModel
 import com.hackneyed.hekza.browser.FullscreenState
 import com.hackneyed.hekza.browser.SniffSource
 import com.hackneyed.hekza.browser.SniffedLink
 import com.hackneyed.hekza.downloader.DownloadFiles
 import com.hackneyed.hekza.ui.components.AboutDialog
+import com.hackneyed.hekza.ui.components.BrowserHistoryPill
 import com.hackneyed.hekza.ui.components.FloatingNavWithFab
 import com.hackneyed.hekza.ui.components.FullscreenWebContent
 import com.hackneyed.hekza.ui.screens.BrowserScreen
@@ -35,6 +37,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
     var showAddLink by remember { mutableStateOf(false) }
     var confirmLink by remember { mutableStateOf<SniffedLink?>(null) }
     val fullscreen = remember { FullscreenState() }
+    val browserSession: BrowserViewModel = viewModel()
 
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val aggregateSpeed by viewModel.aggregateSpeed.collectAsStateWithLifecycle()
@@ -84,6 +87,12 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                 selected = tab,
                 onSelect = { tab = it },
                 onFabClick = { showAddLink = true },
+                leading = if (tab == HekzaTab.BROWSER) {
+                    { BrowserHistoryPill(browserSession.currentTab?.controller) }
+                } else {
+                    null
+                },
+                showFab = tab != HekzaTab.BROWSER,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }

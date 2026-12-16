@@ -6,7 +6,9 @@ import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,11 +19,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,24 +37,28 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -75,8 +85,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -184,14 +196,31 @@ fun BrowserScreen(
         }
     }
 
+    var menuExpanded by remember { mutableStateOf(false) }
+
     Column(modifier = modifier.fillMaxSize()) {
-        BrowserToolbar(
+        BrowserTopBar(
             controller = controller,
             address = address,
             hasPage = hasPage,
-            tabCount = session.tabs.size,
             bookmarked = session.isBookmarked(controller.currentUrl.ifBlank { address }),
-            onTabsClick = { showTabsSheet = true },
+            tabCount = session.tabs.size,
+            menuExpanded = menuExpanded,
+            onMenuExpandedChange = { menuExpanded = it },
+            onHome = {
+                hasPage = false
+                tab.hasPage = false
+                tab.url = ""
+                tab.title = "New tab"
+                address = ""
+                controller.pauseMedia()
+                controller.stopLoading()
+                sniffer.reset()
+                session.persistTabs()
+            },
+            onAddressChange = { address = it },
+            onAddressFocusChange = { addressFocused = it },
+            onNavigate = { navigate(address) },
             onBookmarkClick = {
                 val url = controller.currentUrl.ifBlank { address }
                 if (url.isNotBlank()) {
@@ -201,16 +230,28 @@ fun BrowserScreen(
                     )
                 }
             },
-            onAddressChange = { address = it },
-            onAddressFocusChange = { addressFocused = it },
-            onNavigate = { navigate(address) },
+            onTabsClick = { showTabsSheet = true },
+            onNewTab = {
+                session.newTab()
+                sniffer.reset()
+            },
+            onHistory = { showHistorySheet = true },
         )
 
-        if (links.isNotEmpty()) {
-            SnifferBanner(
-                count = links.size,
-                onClick = { showSnifferSheet = true },
-            )
+        // Subtle top loading line (2dp).
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp),
+        ) {
+            if (controller.isLoading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(controller.progress)
+                        .height(2.dp)
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+            }
         }
 
         Box(modifier = Modifier.weight(1f)) {
@@ -252,12 +293,13 @@ fun BrowserScreen(
                 )
             }
 
-            if (controller.isLoading) {
-                LinearProgressIndicator(
-                    progress = { controller.progress },
+            if (links.isNotEmpty()) {
+                SnifferPill(
+                    count = links.size,
+                    onClick = { showSnifferSheet = true },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter),
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 96.dp),
                 )
             }
         }
@@ -375,38 +417,37 @@ private fun JsDialogDialog(
 }
 
 @Composable
-private fun BrowserToolbar(
+private fun BrowserTopBar(
     controller: BrowserController,
     address: String,
     hasPage: Boolean,
-    tabCount: Int,
     bookmarked: Boolean,
-    onTabsClick: () -> Unit,
-    onBookmarkClick: () -> Unit,
+    tabCount: Int,
+    menuExpanded: Boolean,
+    onMenuExpandedChange: (Boolean) -> Unit,
+    onHome: () -> Unit,
     onAddressChange: (String) -> Unit,
     onAddressFocusChange: (Boolean) -> Unit,
     onNavigate: () -> Unit,
+    onBookmarkClick: () -> Unit,
+    onTabsClick: () -> Unit,
+    onNewTab: () -> Unit,
+    onHistory: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        IconButton(
-            onClick = controller::back,
-            enabled = controller.canGoBack,
-            modifier = Modifier.size(36.dp),
-        ) {
-            Icon(Icons.Rounded.ArrowBack, "Back", modifier = Modifier.size(18.dp))
-        }
-        IconButton(
-            onClick = controller::forward,
-            enabled = controller.canGoForward,
-            modifier = Modifier.size(36.dp),
-        ) {
-            Icon(Icons.Rounded.ArrowForward, "Forward", modifier = Modifier.size(18.dp))
+        IconButton(onClick = onHome, modifier = Modifier.size(36.dp)) {
+            Icon(
+                Icons.Rounded.Home,
+                "Start page",
+                modifier = Modifier.size(19.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         Surface(
@@ -455,30 +496,32 @@ private fun BrowserToolbar(
                         }
                     },
                 )
-                IconButton(
-                    onClick = onBookmarkClick,
-                    enabled = hasPage,
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Icon(
-                        imageVector = if (bookmarked) {
-                            Icons.Rounded.Star
-                        } else {
-                            Icons.Rounded.StarBorder
-                        },
-                        contentDescription = if (bookmarked) "Remove bookmark" else "Add bookmark",
-                        modifier = Modifier.size(18.dp),
-                        tint = if (bookmarked) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
+                if (hasPage) {
+                    IconButton(onClick = onBookmarkClick, modifier = Modifier.size(30.dp)) {
+                        Icon(
+                            imageVector = if (bookmarked) {
+                                Icons.Rounded.Star
+                            } else {
+                                Icons.Rounded.StarBorder
+                            },
+                            contentDescription = if (bookmarked) {
+                                "Remove bookmark"
+                            } else {
+                                "Add bookmark"
+                            },
+                            modifier = Modifier.size(16.dp),
+                            tint = if (bookmarked) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
                 }
                 IconButton(
                     onClick = controller::reload,
                     enabled = hasPage,
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(30.dp),
                 ) {
                     Icon(
                         Icons.Rounded.Refresh,
@@ -487,63 +530,96 @@ private fun BrowserToolbar(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Surface(
-                    onClick = onTabsClick,
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (tabCount > 1) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        Color.Transparent
+            }
+        }
+
+        IconButton(
+            onClick = onTabsClick,
+            modifier = Modifier
+                .size(36.dp)
+                .semantics { contentDescription = "Tabs ($tabCount)" },
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .border(
+                        width = 1.5.dp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        shape = RoundedCornerShape(6.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = tabCount.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        Box {
+            IconButton(
+                onClick = { onMenuExpandedChange(true) },
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    Icons.Rounded.MoreVert,
+                    "More",
+                    modifier = Modifier.size(19.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { onMenuExpandedChange(false) },
+            ) {
+                DropdownMenuItem(
+                    text = { Text("New tab") },
+                    leadingIcon = { Icon(Icons.Rounded.Add, null) },
+                    onClick = {
+                        onMenuExpandedChange(false)
+                        onNewTab()
                     },
-                    contentColor = if (tabCount > 1) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                DropdownMenuItem(
+                    text = { Text("History") },
+                    leadingIcon = { Icon(Icons.Rounded.History, null) },
+                    onClick = {
+                        onMenuExpandedChange(false)
+                        onHistory()
                     },
-                    modifier = Modifier
-                        .padding(end = 6.dp)
-                        .semantics { contentDescription = "Tabs ($tabCount)" },
-                ) {
-                    Text(
-                        text = tabCount.toString(),
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                    )
-                }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SnifferBanner(count: Int, onClick: () -> Unit) {
+private fun SnifferPill(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(16.dp),
+        modifier = modifier,
+        shape = CircleShape,
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shadowElevation = 6.dp,
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+        ),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.padding(start = 14.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(20.dp))
-            Column(modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 10.dp)) {
-                Text(
-                    text = "$count downloadable ${if (count == 1) "file" else "files"} detected",
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Text(
-                    text = "Tap to view or download directly",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            Icon(Icons.Rounded.ChevronRight, null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(18.dp))
+            Text(
+                text = "$count downloadable ${if (count == 1) "file" else "files"} detected",
+                style = MaterialTheme.typography.labelLarge,
+            )
+            Icon(Icons.Rounded.ExpandLess, null, modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -565,19 +641,25 @@ private fun StartPage(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "BOOKMARKS",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onAddBookmark, modifier = Modifier.size(28.dp)) {
-                Icon(
-                    Icons.Rounded.Add,
-                    "Add bookmark",
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Browse & Catch",
+                    style = MaterialTheme.typography.headlineSmall,
                 )
+                Text(
+                    text = "3-layer sniffer & WebView session restore",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            FilledTonalButton(
+                onClick = onAddBookmark,
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Icon(Icons.Rounded.Add, null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Bookmark", style = MaterialTheme.typography.labelMedium)
             }
         }
 
@@ -588,118 +670,19 @@ private fun StartPage(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                bookmarks.forEach { bookmark ->
-                    Surface(
-                        onClick = { onOpen(bookmark.url) },
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(
-                                start = 12.dp,
-                                end = 4.dp,
-                                top = 4.dp,
-                                bottom = 4.dp,
-                            ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                Icons.Rounded.Bookmark,
-                                null,
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = bookmark.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = pageHost(bookmark.url),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            IconButton(
-                                onClick = { onRemoveBookmark(bookmark.url) },
-                                modifier = Modifier.size(32.dp),
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    "Remove bookmark",
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
+            bookmarks.chunked(3).forEachIndexed { rowIndex, rowItems ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowItems.forEachIndexed { index, bookmark ->
+                        BookmarkTile(
+                            bookmark = bookmark,
+                            container = bookmarkContainer(rowIndex * 3 + index),
+                            onOpen = { onOpen(bookmark.url) },
+                            onRemove = { onRemoveBookmark(bookmark.url) },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
-                }
-            }
-        }
-
-        if (recentPages.isNotEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "RECENT",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    onClick = onOpenHistory,
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                ) {
-                    Text("View all")
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                recentPages.take(5).forEach { url ->
-                    Surface(
-                        onClick = { onOpen(url) },
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                Icons.Rounded.History,
-                                null,
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = pageTitle(url),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = pageHost(url),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                null,
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                    repeat(3 - rowItems.size) {
+                        Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -710,55 +693,154 @@ private fun StartPage(
             color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(18.dp))
-                    Text("How auto-detection works", style = MaterialTheme.typography.titleSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "RECENT HISTORY",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = onOpenHistory,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) {
+                        Text("View all")
+                    }
                 }
-                Text(
-                    text = "Open any page. Hekza watches WebView requests for archives, APKs, " +
-                        "video streams and documents, then lists them in the sniffer banner.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (recentPages.isEmpty()) {
+                    Text(
+                        text = "No recent history",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 6.dp),
+                    )
+                } else {
+                    recentPages.take(2).forEachIndexed { index, url ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                            )
+                        }
+                        Surface(
+                            onClick = { onOpen(url) },
+                            color = Color.Transparent,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = pageTitle(url),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = url,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    Icons.Rounded.NorthEast,
+                                    null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-        ) {
-            Row(
-                modifier = Modifier.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    Icons.Rounded.Public,
-                    null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Column {
-                    Text("Three detection layers", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "Download listener · network interceptor · page links",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
         Spacer(Modifier.height(72.dp))
     }
 }
 
 
+
+@Composable
+private fun bookmarkContainer(index: Int): Color = when (index % 3) {
+    0 -> MaterialTheme.colorScheme.primaryContainer
+    1 -> MaterialTheme.colorScheme.secondaryContainer
+    else -> MaterialTheme.colorScheme.surfaceContainerHigh
+}
+
+@Composable
+private fun BookmarkTile(
+    bookmark: Bookmark,
+    container: Color,
+    onOpen: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier) {
+        Surface(
+            onClick = onOpen,
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = container,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ) {
+                    Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.Bookmark,
+                            null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = bookmark.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
+        Surface(
+            onClick = onRemove,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            ),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 4.dp, y = (-4).dp)
+                .size(20.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Rounded.Close,
+                    "Remove bookmark",
+                    modifier = Modifier.size(12.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -871,59 +953,71 @@ private fun TabsSheet(
                 .padding(bottom = 28.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "Tabs",
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f),
-                )
-                FilledTonalButton(onClick = onNewTab, shape = RoundedCornerShape(12.dp)) {
-                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Open tabs", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "Session & WebView state persisted",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                FilledTonalButton(onClick = onNewTab, shape = CircleShape) {
+                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text("New tab")
                 }
             }
             Spacer(Modifier.height(12.dp))
-            LazyColumn(
-                modifier = Modifier.heightIn(max = 480.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.heightIn(max = 420.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(tabs, key = { it.id }) { item ->
                     Surface(
                         onClick = { onSelect(item.id) },
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (item.id == selectedId) {
-                            MaterialTheme.colorScheme.secondaryContainer
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = if (item.id == selectedId) {
+                            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainer
+                            null
                         },
                     ) {
-                        Row(
-                            modifier = Modifier.padding(
-                                start = 14.dp,
-                                end = 4.dp,
-                                top = 8.dp,
-                                bottom = 8.dp,
-                            ),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = item.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = item.url.ifBlank { "New tab" },
-                                    style = MaterialTheme.typography.bodySmall,
+                                    text = pageHost(item.url).ifBlank { "New tab" },
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                if (tabs.size > 1) {
+                                    IconButton(
+                                        onClick = { onClose(item.id) },
+                                        modifier = Modifier.size(24.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Close,
+                                            "Close tab",
+                                            modifier = Modifier.size(14.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                             }
-                            IconButton(onClick = { onClose(item.id) }) {
-                                Icon(Icons.Rounded.Close, "Close tab")
-                            }
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
