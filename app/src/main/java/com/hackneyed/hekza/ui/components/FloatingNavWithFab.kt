@@ -71,6 +71,8 @@ fun FloatingNavWithFab(
             .height(56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Spacer(Modifier.weight(1f))
+
         AnimatedVisibility(
             visible = !collapsible || expanded,
             // Slide + fade instead of animating width: a width animation clips
