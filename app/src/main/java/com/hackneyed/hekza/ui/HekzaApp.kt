@@ -1,5 +1,6 @@
 package com.hackneyed.hekza.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -54,6 +55,10 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            // Hierarchy: inner handlers (WebView history, sheets, popups) get
+            // back first; otherwise leave Browser/Settings for the Files tab.
+            BackHandler(enabled = tab != HekzaTab.FILES) { tab = HekzaTab.FILES }
+
             when (tab) {
                 HekzaTab.FILES -> FilesScreen(
                     downloads = downloads,

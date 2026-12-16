@@ -273,7 +273,25 @@ fun BrowserScreen(
             ).distinctBy { it.url }.take(MAX_SUGGESTIONS)
     }
 
-    BackHandler(enabled = hasPage && controller.canGoBack) { controller.back() }
+    val goHome: () -> Unit = {
+        hasPage = false
+        tab.hasPage = false
+        tab.url = ""
+        tab.title = "New tab"
+        address = ""
+        controller.pauseMedia()
+        controller.stopLoading()
+        sniffer.reset()
+        session.persistTabs()
+    }
+
+    BackHandler(enabled = controller.findActive || hasPage) {
+        when {
+            controller.findActive -> controller.stopFind()
+            controller.canGoBack -> controller.back()
+            else -> goHome()
+        }
+    }
 
     val navigate: (String) -> Unit = { input ->
         val target = normalizeAddress(input, searchEngine)
@@ -298,17 +316,7 @@ fun BrowserScreen(
             tabCount = session.tabs.size,
             menuExpanded = menuExpanded,
             onMenuExpandedChange = { menuExpanded = it },
-            onHome = {
-                hasPage = false
-                tab.hasPage = false
-                tab.url = ""
-                tab.title = "New tab"
-                address = ""
-                controller.pauseMedia()
-                controller.stopLoading()
-                sniffer.reset()
-                session.persistTabs()
-            },
+            onHome = goHome,
             onAddressChange = { address = it },
             onAddressFocusChange = { addressFocused = it },
             onNavigate = {
@@ -1382,18 +1390,16 @@ private fun TabsSheet(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
-                                if (tabs.size > 1) {
-                                    IconButton(
-                                        onClick = { onClose(item.id) },
-                                        modifier = Modifier.size(24.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Close,
-                                            "Close tab",
-                                            modifier = Modifier.size(14.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
+                                IconButton(
+                                    onClick = { onClose(item.id) },
+                                    modifier = Modifier.size(24.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        "Close tab",
+                                        modifier = Modifier.size(14.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                             Text(
