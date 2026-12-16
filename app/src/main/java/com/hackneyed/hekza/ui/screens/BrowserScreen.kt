@@ -488,10 +488,6 @@ fun BrowserScreen(
                                 session.persistTabs()
                             },
                             onLinkLongPress = { url -> longPressedLink = url },
-                            onOpenInNewTab = { url ->
-                                session.newTab(url)
-                                sniffer.reset()
-                            },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
