@@ -506,6 +506,7 @@ fun LinkSnifferWebView(
     restoredState: Bundle? = null,
     initialUrl: String? = null,
     onSaveSessionState: ((Bundle) -> Unit)? = null,
+    onLinkLongPress: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     AndroidView(
@@ -615,6 +616,18 @@ fun LinkSnifferWebView(
                                     mimeType,
                                     contentLength,
                                 )
+                            }
+
+                            setOnLongClickListener {
+                                val result = hitTestResult ?: return@setOnLongClickListener false
+                                if (result.type == WebView.HitTestResult.SRC_ANCHOR_TYPE) {
+                                    val url = result.extra
+                                    if (!url.isNullOrBlank()) {
+                                        onLinkLongPress?.invoke(url)
+                                        return@setOnLongClickListener true
+                                    }
+                                }
+                                false
                             }
                         }
 
@@ -763,6 +776,19 @@ fun LinkSnifferWebView(
                     } else {
                         sniffer.offerDownload(url, contentDisposition, mimeType, contentLength)
                     }
+                }
+
+                // Long-press on a link opens the link actions sheet.
+                setOnLongClickListener {
+                    val result = hitTestResult ?: return@setOnLongClickListener false
+                    if (result.type == WebView.HitTestResult.SRC_ANCHOR_TYPE) {
+                        val url = result.extra
+                        if (!url.isNullOrBlank()) {
+                            onLinkLongPress?.invoke(url)
+                            return@setOnLongClickListener true
+                        }
+                    }
+                    false
                 }
 
                 // Restore a previous session (tab switch or rotation), or

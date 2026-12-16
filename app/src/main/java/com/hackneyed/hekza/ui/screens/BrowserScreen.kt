@@ -1,6 +1,8 @@
 package com.hackneyed.hekza.ui.screens
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -47,8 +49,10 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.History
@@ -132,6 +136,7 @@ import com.hackneyed.hekza.browser.SearchEngine
 import com.hackneyed.hekza.browser.SearchSuggestions
 import com.hackneyed.hekza.browser.SniffedLink
 import com.hackneyed.hekza.browser.SniffSource
+import com.hackneyed.hekza.downloader.DownloadFiles
 import com.hackneyed.hekza.ui.components.fileVisualFor
 import com.hackneyed.hekza.util.Format
 import kotlinx.coroutines.delay
@@ -198,6 +203,7 @@ fun BrowserScreen(
     var showTabsSheet by rememberSaveable { mutableStateOf(false) }
     var showHistorySheet by rememberSaveable { mutableStateOf(false) }
     var showAddBookmark by rememberSaveable { mutableStateOf(false) }
+    var longPressedLink by remember { mutableStateOf<String?>(null) }
     var editingBookmark by remember { mutableStateOf<Bookmark?>(null) }
     var showClearDataDialog by remember { mutableStateOf(false) }
     var suggestions by remember { mutableStateOf<List<AddressSuggestion>>(emptyList()) }
@@ -443,6 +449,7 @@ fun BrowserScreen(
                         tab.hasPage = hasPage
                         session.persistTabs()
                     },
+                    onLinkLongPress = { url -> longPressedLink = url },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -564,6 +571,43 @@ fun BrowserScreen(
                     Text("Block")
                 }
             },
+        )
+    }
+
+    longPressedLink?.let { url ->
+        LinkActionsSheet(
+            url = url,
+            onOpenInNewTab = {
+                session.newTab(url)
+                longPressedLink = null
+            },
+            onCopy = {
+                context.getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText("Link", url))
+                Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+                longPressedLink = null
+            },
+            onShare = {
+                val send = Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, url)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { context.startActivity(Intent.createChooser(send, "Share link")) }
+                longPressedLink = null
+            },
+            onDownload = {
+                val name = DownloadFiles.fileNameFromUrl(url)
+                onGet(
+                    SniffedLink(
+                        url = url,
+                        fileName = name,
+                        mimeType = DownloadFiles.guessMimeType(name),
+                        source = SniffSource.USER,
+                    ),
+                )
+                longPressedLink = null
+            },
+            onDismiss = { longPressedLink = null },
         )
     }
 
@@ -1362,6 +1406,66 @@ private fun TabsSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LinkActionsSheet(
+    url: String,
+    onOpenInNewTab: () -> Unit,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+    onDownload: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("Link", style = MaterialTheme.typography.titleLarge)
+            Text(
+                text = url,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(8.dp))
+            LinkActionRow(Icons.Rounded.OpenInNew, "Open in new tab", onOpenInNewTab)
+            LinkActionRow(Icons.Rounded.ContentCopy, "Copy link", onCopy)
+            LinkActionRow(Icons.Rounded.Share, "Share link", onShare)
+            LinkActionRow(Icons.Rounded.Download, "Download link", onDownload)
+        }
+    }
+}
+
+@Composable
+private fun LinkActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(label, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
