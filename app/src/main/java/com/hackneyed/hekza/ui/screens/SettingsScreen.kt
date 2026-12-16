@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.DropdownMenu
@@ -51,6 +52,7 @@ import androidx.documentfile.provider.DocumentFile
 import com.hackneyed.hekza.data.AppSettings
 import com.hackneyed.hekza.data.FolderRef
 import com.hackneyed.hekza.data.SettingsStore
+import com.hackneyed.hekza.browser.SearchEngine
 import com.hackneyed.hekza.util.Format
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,6 +63,7 @@ fun SettingsScreen(
     onSegmentsChange: (Int) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
     onSpeedLimitChange: (Long) -> Unit,
+    onSearchEngineChange: (String) -> Unit,
     onAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -68,6 +71,7 @@ fun SettingsScreen(
     var folderMenu by remember { mutableStateOf(false) }
     var segmentsMenu by remember { mutableStateOf(false) }
     var speedMenu by remember { mutableStateOf(false) }
+    var engineMenu by remember { mutableStateOf(false) }
 
     val folderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
@@ -253,6 +257,42 @@ fun SettingsScreen(
                                     onClick = {
                                         speedMenu = false
                                         onSpeedLimitChange(value)
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    Box {
+                        SettingRow(
+                            icon = Icons.Rounded.Search,
+                            title = "Search engine",
+                            subtitle = "Used by the address bar suggestions",
+                            onClick = { engineMenu = true },
+                            trailing = {
+                                ValuePill(SearchEngine.fromId(settings.searchEngine).label)
+                            },
+                        )
+                        DropdownMenu(
+                            expanded = engineMenu,
+                            onDismissRequest = { engineMenu = false },
+                        ) {
+                            SearchEngine.entries.forEach { engine ->
+                                DropdownMenuItem(
+                                    text = { Text(engine.label) },
+                                    leadingIcon = {
+                                        if (engine.id == settings.searchEngine) {
+                                            Icon(Icons.Rounded.Check, null)
+                                        }
+                                    },
+                                    onClick = {
+                                        engineMenu = false
+                                        onSearchEngineChange(engine.id)
                                     },
                                 )
                             }

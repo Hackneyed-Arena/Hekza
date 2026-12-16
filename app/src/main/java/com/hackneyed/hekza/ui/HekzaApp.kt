@@ -18,6 +18,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hackneyed.hekza.browser.BrowserViewModel
 import com.hackneyed.hekza.browser.FullscreenState
 import com.hackneyed.hekza.browser.PopupWindowState
+import com.hackneyed.hekza.browser.SearchEngine
 import com.hackneyed.hekza.browser.SniffSource
 import com.hackneyed.hekza.browser.SniffedLink
 import com.hackneyed.hekza.downloader.DownloadFiles
@@ -73,6 +74,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     },
                     fullscreen = fullscreen,
                     popupState = popupState,
+                    searchEngine = SearchEngine.fromId(settings.searchEngine),
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -82,6 +84,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     onSegmentsChange = { segments -> viewModel.setSegments(segments) },
                     onWifiOnlyChange = { enabled -> viewModel.setWifiOnly(enabled) },
                     onSpeedLimitChange = { limit -> viewModel.setSpeedLimit(limit) },
+                    onSearchEngineChange = { id -> viewModel.setSearchEngine(id) },
                     onAbout = { showAbout = true },
                     modifier = Modifier.fillMaxSize(),
                 )

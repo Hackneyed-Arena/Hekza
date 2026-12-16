@@ -125,6 +125,7 @@ import com.hackneyed.hekza.browser.LinkSnifferState
 import com.hackneyed.hekza.browser.LinkSnifferWebView
 import com.hackneyed.hekza.browser.PagePermissionHost
 import com.hackneyed.hekza.browser.PopupWindowState
+import com.hackneyed.hekza.browser.SearchEngine
 import com.hackneyed.hekza.browser.SearchSuggestions
 import com.hackneyed.hekza.browser.SniffedLink
 import com.hackneyed.hekza.browser.SniffSource
@@ -137,6 +138,7 @@ fun BrowserScreen(
     onGet: (SniffedLink) -> Unit,
     fullscreen: FullscreenState,
     popupState: PopupWindowState,
+    searchEngine: SearchEngine,
     modifier: Modifier = Modifier,
 ) {
     val session: BrowserViewModel = viewModel()
@@ -238,8 +240,8 @@ fun BrowserScreen(
         val looksLikeUrl = !query.contains(' ') && query.contains('.')
         val action = AddressSuggestion(
             title = if (looksLikeUrl) "Go to $query" else "Search for \"$query\"",
-            subtitle = if (looksLikeUrl) query else "Google Search",
-            url = normalizeAddress(query),
+            subtitle = if (looksLikeUrl) query else searchEngine.label,
+            url = normalizeAddress(query, searchEngine),
             kind = if (looksLikeUrl) SuggestionKind.Go else SuggestionKind.Search,
         )
         val local = localSuggestions(query, session.bookmarks, session.recentPages)
@@ -247,15 +249,15 @@ fun BrowserScreen(
 
         if (looksLikeUrl || tab.privateMode) return@LaunchedEffect
         delay(SUGGEST_DEBOUNCE_MS)
-        val remote = SearchSuggestions.fetch(query)
+        val remote = SearchSuggestions.fetch(searchEngine, query)
         suggestions = (
             listOf(action) +
                 local +
                 remote.map { text ->
                     AddressSuggestion(
                         title = text,
-                        subtitle = "Google Search",
-                        url = searchUrl(text),
+                        subtitle = searchEngine.label,
+                        url = searchEngine.searchUrl(text),
                         kind = SuggestionKind.Search,
                     )
                 }
@@ -265,7 +267,7 @@ fun BrowserScreen(
     BackHandler(enabled = hasPage && controller.canGoBack) { controller.back() }
 
     val navigate: (String) -> Unit = { input ->
-        val target = normalizeAddress(input)
+        val target = normalizeAddress(input, searchEngine)
         if (target.isNotBlank()) {
             hasPage = true
             tab.hasPage = true
@@ -1570,9 +1572,6 @@ private data class AddressSuggestion(
 private const val MAX_SUGGESTIONS = 6
 private const val SUGGEST_DEBOUNCE_MS = 250L
 
-private fun searchUrl(query: String): String =
-    "https://www.google.com/search?q=" + Uri.encode(query)
-
 private fun localSuggestions(
     query: String,
     bookmarks: List<Bookmark>,
@@ -1669,13 +1668,14 @@ private fun AddressSuggestions(
     }
 }
 
-private fun normalizeAddress(input: String): String {    val trimmed = input.trim()
+private fun normalizeAddress(input: String, engine: SearchEngine): String {
+    val trimmed = input.trim()
     if (trimmed.isEmpty()) return ""
     if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
     if (!trimmed.contains(' ') && (trimmed.contains('.') || trimmed.startsWith("localhost"))) {
         return "https://$trimmed"
     }
-    return "https://www.google.com/search?q=" + Uri.encode(trimmed)
+    return engine.searchUrl(trimmed)
 }
 
 private fun pageTitle(url: String): String {

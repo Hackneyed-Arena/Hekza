@@ -32,6 +32,7 @@ data class AppSettings(
     val segments: Int = 8,
     val wifiOnly: Boolean = false,
     val speedLimitBytesPerSec: Long = 0L,
+    val searchEngine: String = "google",
 )
 
 class SettingsStore(context: Context) {
@@ -56,6 +57,7 @@ class SettingsStore(context: Context) {
             segments = prefs.getInt(KEY_SEGMENTS, 8).coerceIn(1, 32),
             wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY, false),
             speedLimitBytesPerSec = prefs.getLong(KEY_SPEED_LIMIT, 0L).coerceAtLeast(0L),
+            searchEngine = prefs.getString(KEY_SEARCH_ENGINE, "google") ?: "google",
         )
     }
 
@@ -84,12 +86,18 @@ class SettingsStore(context: Context) {
         _settings.update { it.copy(speedLimitBytesPerSec = clamped) }
     }
 
+    fun setSearchEngine(engineId: String) {
+        prefs.edit().putString(KEY_SEARCH_ENGINE, engineId).apply()
+        _settings.update { it.copy(searchEngine = engineId) }
+    }
+
     companion object {
         private const val KEY_FOLDER_URI = "default_folder_uri"
         private const val KEY_FOLDER_PATH = "default_folder_path"
         private const val KEY_SEGMENTS = "segments"
         private const val KEY_WIFI_ONLY = "wifi_only"
         private const val KEY_SPEED_LIMIT = "speed_limit"
+        private const val KEY_SEARCH_ENGINE = "search_engine"
 
         private val DOWNLOAD_PATHS = setOf("/Download", "/Download/Media", "/Download/APKs")
 

@@ -155,5 +155,7 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSpeedLimit(bytesPerSecond: Long) = settingsStore.setSpeedLimit(bytesPerSecond)
 
+    fun setSearchEngine(engineId: String) = settingsStore.setSearchEngine(engineId)
+
     fun setDefaultFolder(folder: FolderRef) = settingsStore.setDefaultFolder(folder)
 }
