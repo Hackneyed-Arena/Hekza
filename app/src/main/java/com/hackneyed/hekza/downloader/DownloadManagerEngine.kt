@@ -19,6 +19,7 @@ import com.hackneyed.hekza.downloader.stream.StreamAssembler
 import com.hackneyed.hekza.downloader.stream.StreamManifest
 import com.hackneyed.hekza.downloader.stream.StreamVariant
 import com.hackneyed.hekza.downloader.stream.UnsupportedStreamException
+import com.hackneyed.hekza.util.Format
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -462,6 +463,16 @@ class DownloadManagerEngine(
                 }
             }
 
+            // Fail early (with a readable message) instead of crashing when
+            // the disk fills up halfway through.
+            val expected = total.takeIf { it > 0L } ?: download.totalBytes
+            val needed = if (download.targetUri == null) {
+                expected
+            } else {
+                (expected - download.downloadedBytes).coerceAtLeast(0L)
+            }
+            ensureFreeSpace(needed)
+
             val destination = DownloadFiles.open(context, download)
             targetUri = destination.targetUri
             if (download.targetUri != destination.targetUri ||
@@ -476,6 +487,14 @@ class DownloadManagerEngine(
 
             destination.target.use { target ->
                 if (remoteChanged) target.truncate(0)
+
+                // Reserve the whole file up front: avoids fragmentation and
+                // makes a full disk fail now rather than mid-download.
+                if (destination.fresh && !remoteChanged && stream == null &&
+                    blobFile == null && supportsRanges && total > 0L
+                ) {
+                    runCatching { target.truncate(total) }
+                }
                 when {
                     blobFile != null -> {
                         finalTotal = copyLocalFile(id, blobFile, target)
@@ -869,6 +888,18 @@ class DownloadManagerEngine(
         val candidate = runCatching { File(path).canonicalFile }.getOrNull() ?: return null
         return candidate.takeIf {
             it.exists() && it.path.startsWith(root.path + File.separator)
+        }
+    }
+
+    private fun ensureFreeSpace(needed: Long) {
+        if (needed <= 0L) return
+        val dir = context.getExternalFilesDir(null) ?: context.filesDir
+        val available = dir.usableSpace
+        if (available > 0L && available < needed) {
+            throw IOException(
+                "Not enough storage: ${Format.bytes(needed)} needed, " +
+                    "${Format.bytes(available)} free",
+            )
         }
     }
 
