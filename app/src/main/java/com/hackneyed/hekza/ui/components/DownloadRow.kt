@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
@@ -57,6 +58,7 @@ fun DownloadRow(
     onToggle: () -> Unit,
     onOpen: () -> Unit,
     onVerify: () -> Unit,
+    onInspect: () -> Unit,
     onEditLink: () -> Unit,
     onDeleteRequest: () -> Unit,
     modifier: Modifier = Modifier,
@@ -139,6 +141,7 @@ fun DownloadRow(
             onToggle = onToggle,
             onOpen = onOpen,
             onVerify = onVerify,
+            onInspect = onInspect,
             onEditLink = onEditLink,
         )
     }
@@ -150,6 +153,7 @@ private fun DownloadRowContent(
     onToggle: () -> Unit,
     onOpen: () -> Unit,
     onVerify: () -> Unit,
+    onInspect: () -> Unit,
     onEditLink: () -> Unit,
 ) {
     val visual = fileVisualFor(download.fileName, download.mimeType)
@@ -207,6 +211,13 @@ private fun DownloadRowContent(
 
                 if (completed) {
                     Row {
+                        IconButton(onClick = onInspect) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = "File info",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         IconButton(onClick = onVerify) {
                             Icon(
                                 imageVector = Icons.Rounded.Fingerprint,

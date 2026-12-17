@@ -108,6 +108,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     onUpdateUrl = viewModel::updateUrl,
                     onImportLinks = viewModel::importLinks,
                     onGenerateSequence = viewModel::enqueueSequence,
+                    onInspect = viewModel::inspect,
                     onAbout = { showAbout = true },
                     modifier = Modifier.fillMaxSize(),
                 )

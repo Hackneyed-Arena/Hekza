@@ -11,11 +11,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,6 +37,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
@@ -56,11 +60,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hackneyed.hekza.data.DownloadEntity
+import com.hackneyed.hekza.data.FileInspection
 import com.hackneyed.hekza.data.DownloadStatus
 import com.hackneyed.hekza.ui.components.DownloadRow
 import com.hackneyed.hekza.util.Format
@@ -86,6 +93,7 @@ fun FilesScreen(
     onUpdateUrl: (DownloadEntity, String) -> Unit,
     onImportLinks: (android.net.Uri) -> Unit,
     onGenerateSequence: (String, Int, Int) -> Unit,
+    onInspect: suspend (DownloadEntity) -> FileInspection?,
     onAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -97,6 +105,16 @@ fun FilesScreen(
     var verifyDownload by remember { mutableStateOf<DownloadEntity?>(null) }
     var editLinkDownload by remember { mutableStateOf<DownloadEntity?>(null) }
     var showSequence by remember { mutableStateOf(false) }
+    var inspectDownload by remember { mutableStateOf<DownloadEntity?>(null) }
+    var inspection by remember { mutableStateOf<FileInspection?>(null) }
+    var inspecting by remember { mutableStateOf(false) }
+
+    LaunchedEffect(inspectDownload) {
+        val download = inspectDownload ?: return@LaunchedEffect
+        inspecting = true
+        inspection = onInspect(download)
+        inspecting = false
+    }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -327,12 +345,22 @@ fun FilesScreen(
                         onToggle = { onToggle(download) },
                         onOpen = { onOpen(download) },
                         onVerify = { verifyDownload = download },
+                        onInspect = { inspectDownload = download; inspection = null },
                         onEditLink = { editLinkDownload = download },
                         onDeleteRequest = { pendingDelete = download },
                     )
                 }
             }
         }
+    }
+
+    inspectDownload?.let { download ->
+        FileInspectionDialog(
+            inspection = inspection,
+            busy = inspecting,
+            onOpen = { onOpen(download) },
+            onDismiss = { inspectDownload = null; inspection = null },
+        )
     }
 
     if (showSequence) {
@@ -376,6 +404,107 @@ fun FilesScreen(
                 onDelete(download, true)
                 pendingDelete = null
             },
+        )
+    }
+}
+
+@Composable
+private fun FileInspectionDialog(
+    inspection: FileInspection?,
+    busy: Boolean,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = inspection?.fileName ?: "File info",
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        text = {
+            if (busy) {
+                Text("Reading…")
+            } else if (inspection == null) {
+                Text("Could not read the file")
+            } else {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val preview = inspection.preview
+                    if (preview != null) {
+                        Image(
+                            bitmap = preview.asImageBitmap(),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 220.dp),
+                            contentScale = ContentScale.Fit,
+                        )
+                    }
+                    InfoLine("Size", Format.bytes(inspection.sizeBytes))
+                    InfoLine("Type", inspection.mimeType.ifBlank { "Unknown" })
+                    InfoLine("Folder", inspection.folderPath)
+                    inspection.packageName?.let { pkg ->
+                        HorizontalDivider()
+                        InfoLine("Package", pkg)
+                        InfoLine(
+                            "Version",
+                            "${inspection.versionName ?: "-"} (${inspection.versionCode})",
+                        )
+                        inspection.signatureSha256?.let { cert ->
+                            InfoLine("Signature", cert.take(32) + "…")
+                        }
+                        if (inspection.permissions.isNotEmpty()) {
+                            HorizontalDivider()
+                            Text(
+                                "Permissions (${inspection.permissions.size})",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            inspection.permissions.take(12).forEach { permission ->
+                                Text(
+                                    text = permission.substringAfterLast('.'),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (inspection.permissions.size > 12) {
+                                Text(
+                                    "+${inspection.permissions.size - 12} more",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onOpen) { Text("Open") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
+}
+
+@Composable
+private fun InfoLine(label: String, value: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.35f),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(0.65f),
         )
     }
 }

@@ -9,6 +9,7 @@ import com.hackneyed.hekza.browser.SniffedLink
 import com.hackneyed.hekza.data.AppSettings
 import com.hackneyed.hekza.data.DownloadEntity
 import com.hackneyed.hekza.data.DownloadStatus
+import com.hackneyed.hekza.data.FileInspection
 import com.hackneyed.hekza.data.FolderRef
 import com.hackneyed.hekza.di.ServiceLocator
 import com.hackneyed.hekza.downloader.DownloadFiles
@@ -100,6 +101,103 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (repository.countByNameAndFolder(candidate, folderPath) == 0) return candidate
             index++
+        }
+    }
+
+    /** Metadata, APK details or an image preview for a finished file. */
+    suspend fun inspect(download: DownloadEntity): FileInspection? = withContext(Dispatchers.IO) {
+        val context = getApplication<Application>()
+        val target = download.targetUri ?: return@withContext null
+        val uri = if (target.startsWith("content://")) Uri.parse(target) else Uri.fromFile(File(target))
+        val resolver = context.contentResolver
+        runCatching {
+            val size = if (uri.scheme == "content") {
+                resolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+                    ?.takeIf { it >= 0L } ?: download.totalBytes
+            } else {
+                File(target).length()
+            }
+            val mime = download.mimeType.ifBlank { resolver.getType(uri).orEmpty() }
+
+            var packageName: String? = null
+            var versionName: String? = null
+            var versionCode = 0L
+            var permissions = emptyList<String>()
+            var signature: String? = null
+            if (mime == "application/vnd.android.package-archive" ||
+                download.fileName.endsWith(".apk", ignoreCase = true)
+            ) {
+                val temp = File(context.cacheDir, "inspect-${download.id}.apk")
+                runCatching {
+                    resolver.openInputStream(uri)?.use { input ->
+                        temp.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    val pm = context.packageManager
+                    @Suppress("DEPRECATION")
+                    val info = pm.getPackageArchiveInfo(
+                        temp.absolutePath,
+                        android.content.pm.PackageManager.GET_PERMISSIONS or
+                            android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES,
+                    )
+                    if (info != null) {
+                        packageName = info.packageName
+                        versionName = info.versionName
+                        versionCode = if (android.os.Build.VERSION.SDK_INT >= 28) {
+                            info.longVersionCode
+                        } else {
+                            @Suppress("DEPRECATION")
+                            info.versionCode.toLong()
+                        }
+                        permissions = info.requestedPermissions?.toList().orEmpty()
+                        val cert = info.signingInfo?.apkContentsSigners?.firstOrNull()
+                        signature = cert?.toByteArray()?.let { bytes ->
+                            java.security.MessageDigest.getInstance("SHA-256")
+                                .digest(bytes)
+                                .joinToString("") { byte -> "%02x".format(byte) }
+                        }
+                    }
+                }
+                temp.delete()
+            }
+
+            val preview = if (mime.startsWith("image/")) {
+                decodePreview(resolver, uri)
+            } else {
+                null
+            }
+
+            FileInspection(
+                fileName = download.fileName,
+                mimeType = mime,
+                sizeBytes = size,
+                folderPath = download.folderPath,
+                packageName = packageName,
+                versionName = versionName,
+                versionCode = versionCode,
+                permissions = permissions,
+                signatureSha256 = signature,
+                preview = preview,
+            )
+        }.getOrNull()
+    }
+
+    private fun decodePreview(
+        resolver: android.content.ContentResolver,
+        uri: Uri,
+        maxSize: Int = 1024,
+    ): android.graphics.Bitmap? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use {
+            android.graphics.BitmapFactory.decodeStream(it, null, bounds)
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > maxSize || bounds.outHeight / sample > maxSize) {
+            sample *= 2
+        }
+        val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        return resolver.openInputStream(uri)?.use {
+            android.graphics.BitmapFactory.decodeStream(it, null, options)
         }
     }
 
