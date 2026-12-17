@@ -156,6 +156,11 @@ fun FilesScreen(
 
     val hasActive = downloads.any { it.statusEnum == DownloadStatus.ACTIVE }
 
+    // Back leaves selection mode instead of leaving the app.
+    androidx.activity.compose.BackHandler(enabled = selectedIds.isNotEmpty()) {
+        selectedIds = emptySet()
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
