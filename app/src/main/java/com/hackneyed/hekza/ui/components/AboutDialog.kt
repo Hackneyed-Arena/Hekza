@@ -42,7 +42,7 @@ fun AboutDialog(onDismiss: () -> Unit) {
         },
         text = {
             Text(
-                text = "a hackneyed project",
+                text = "A Hackneyed Project",
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyMedium,

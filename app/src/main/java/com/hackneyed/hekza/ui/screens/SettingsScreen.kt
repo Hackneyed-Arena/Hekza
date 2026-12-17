@@ -625,7 +625,7 @@ fun SettingsScreen(
                 SettingRow(
                     icon = Icons.Rounded.Info,
                     title = "About Hekza",
-                    subtitle = "a hackneyed project",
+                    subtitle = "A Hackneyed Project",
                     onClick = onAbout,
                     trailing = {
                         Icon(
