@@ -1,12 +1,16 @@
 package com.hackneyed.hekza.downloader
 
 import android.content.Context
+import com.hackneyed.hekza.data.DownloadEntity
+import com.hackneyed.hekza.data.DownloadStatus
+import com.hackneyed.hekza.data.FolderRef
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.libtorrent4j.AddTorrentParams
+import org.libtorrent4j.Priority
 import org.libtorrent4j.SessionManager
 import org.libtorrent4j.TorrentHandle
 import org.libtorrent4j.TorrentInfo
@@ -52,6 +56,29 @@ class TorrentDownloader(private val context: Context) {
         } ?: throw IOException("Unable to start the torrent")
 
         try {
+            // Magnet links start without metadata; wait for the file list.
+            while (!handle.status().hasMetadata()) {
+                currentCoroutineContext().ensureActive()
+                delay(500)
+            }
+            val info = handle.torrentFile() ?: throw IOException("Missing torrent metadata")
+            val storage = info.files()
+            val entries = (0 until storage.numFiles()).map { index ->
+                TorrentSelection.FileEntry(
+                    index = index,
+                    path = storage.filePath(index),
+                    size = storage.fileSize(index),
+                )
+            }
+            val selected = TorrentSelection.choose(info.name(), entries)
+                ?: throw IOException("Cancelled")
+            if (selected.isEmpty()) throw IOException("No files selected")
+            handle.prioritizeFiles(
+                Array(storage.numFiles()) { index ->
+                    if (index in selected) Priority.DEFAULT else Priority.IGNORE
+                },
+            )
+
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val status = handle.status()
@@ -67,8 +94,8 @@ class TorrentDownloader(private val context: Context) {
             }
 
             val files = handle.torrentFile()?.files()
-            val largest = files?.let { storage ->
-                (0 until storage.numFiles()).maxByOrNull { storage.fileSize(it) }
+            val largest = files?.let { fileStorage ->
+                (0 until fileStorage.numFiles()).maxByOrNull { fileStorage.fileSize(it) }
             }
             TorrentResult(
                 totalBytes = handle.status().totalWanted(),
@@ -80,6 +107,60 @@ class TorrentDownloader(private val context: Context) {
                 session.remove(handle)
             }
         }
+    }
+
+    /**
+     * Copies the finished files into the configured download folder (system
+     * Downloads, a SAF tree or app storage) and removes the torrent copies.
+     * Returns the destination of the largest file.
+     */
+    fun copyToFolder(saveDir: File, folder: FolderRef): String? {
+        val files = saveDir.walkTopDown()
+            .filter { it.isFile }
+            .sortedByDescending { it.length() }
+            .toList()
+        var mainTarget: String? = null
+        files.forEach { source ->
+            val relative = source.relativeTo(saveDir)
+            val parent = relative.parentFile?.path?.replace(File.separatorChar, '/').orEmpty()
+            val targetFolder = if (folder.isMediaStore && parent.isNotBlank()) {
+                folder.path.trimEnd('/') + "/" + parent
+            } else {
+                folder.path
+            }
+            val entity = DownloadEntity(
+                url = "torrent://${relative.name}",
+                fileName = DownloadFiles.sanitizeFileName(relative.name),
+                mimeType = DownloadFiles.guessMimeType(relative.name),
+                folderUri = folder.uri,
+                folderPath = targetFolder,
+                totalBytes = source.length(),
+                status = DownloadStatus.ACTIVE.name,
+            )
+            val copied = runCatching {
+                val destination = DownloadFiles.open(context, entity)
+                destination.target.use { target ->
+                    source.inputStream().use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        var offset = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            target.writeAt(offset, buffer, read)
+                            offset += read
+                        }
+                    }
+                    target.flush()
+                }
+                DownloadFiles.publish(context, destination.targetUri)
+                destination.targetUri
+            }.getOrNull()
+            if (copied != null) {
+                if (mainTarget == null) mainTarget = copied
+                source.delete()
+            }
+        }
+        return mainTarget
     }
 
     private suspend fun awaitHandle(hash: org.libtorrent4j.Sha1Hash): TorrentHandle? {

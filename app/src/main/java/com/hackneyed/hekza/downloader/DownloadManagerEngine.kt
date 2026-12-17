@@ -472,7 +472,20 @@ class DownloadManagerEngine(
                     }
                 }
                 finalTotal = result.totalBytes
-                targetUri = result.targetPath
+                // Move the finished files to the user's chosen folder.
+                val copied = torrents.copyToFolder(
+                    saveDir,
+                    settings.settings.value.defaultFolder,
+                )
+                targetUri = copied ?: result.targetPath
+                if (copied != null) {
+                    // Persist where the finished file now lives so Open works.
+                    download = download.copy(
+                        folderPath = settings.settings.value.defaultFolder.path,
+                        targetUri = copied,
+                    )
+                    repository.update(download)
+                }
                 completed = true
                 return
             }
@@ -980,11 +993,13 @@ class DownloadManagerEngine(
     private fun isWithinDownloadWindow(): Boolean {
         val current = settings.settings.value
         if (!current.quietHours) return true
-        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        val start = current.quietStart.coerceIn(0, 23)
-        val end = current.quietEnd.coerceIn(0, 23)
+        val calendar = java.util.Calendar.getInstance()
+        val minute = calendar.get(java.util.Calendar.HOUR_OF_DAY) * 60 +
+            calendar.get(java.util.Calendar.MINUTE)
+        val start = current.quietStart.coerceIn(0, 1439)
+        val end = current.quietEnd.coerceIn(0, 1439)
         if (start == end) return true
-        return if (start < end) hour in start until end else hour >= start || hour < end
+        return if (start < end) minute in start until end else minute >= start || minute < end
     }
 
     private fun pauseForWindow() {
