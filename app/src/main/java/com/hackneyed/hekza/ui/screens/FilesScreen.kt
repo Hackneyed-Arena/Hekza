@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -44,6 +45,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hackneyed.hekza.data.DownloadEntity
@@ -77,6 +80,7 @@ fun FilesScreen(
     onPauseAll: () -> Unit,
     onResumeAll: () -> Unit,
     onSettings: () -> Unit,
+    onChecksum: suspend (DownloadEntity, String) -> String?,
     onAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -85,6 +89,7 @@ fun FilesScreen(
     var filter by rememberSaveable { mutableStateOf(DownloadFilter.ALL) }
     var menuExpanded by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<DownloadEntity?>(null) }
+    var verifyDownload by remember { mutableStateOf<DownloadEntity?>(null) }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
@@ -291,11 +296,20 @@ fun FilesScreen(
                         download = download,
                         onToggle = { onToggle(download) },
                         onOpen = { onOpen(download) },
+                        onVerify = { verifyDownload = download },
                         onDeleteRequest = { pendingDelete = download },
                     )
                 }
             }
         }
+    }
+
+    verifyDownload?.let { download ->
+        ChecksumDialog(
+            download = download,
+            onCompute = onChecksum,
+            onDismiss = { verifyDownload = null },
+        )
     }
 
     pendingDelete?.let { download ->
@@ -312,6 +326,82 @@ fun FilesScreen(
             },
         )
     }
+}
+
+@Composable
+private fun ChecksumDialog(
+    download: DownloadEntity,
+    onCompute: suspend (DownloadEntity, String) -> String?,
+    onDismiss: () -> Unit,
+) {
+    var algorithm by remember { mutableStateOf("SHA-256") }
+    var expected by remember { mutableStateOf("") }
+    var computed by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(algorithm) {
+        busy = true
+        computed = onCompute(download, algorithm)
+        busy = false
+    }
+
+    val normalized = expected.trim().lowercase()
+    val matches = normalized.isNotEmpty() && computed != null && normalized == computed
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Checksum") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = download.fileName,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("MD5", "SHA-1", "SHA-256").forEach { name ->
+                        FilterChip(
+                            selected = algorithm == name,
+                            onClick = { algorithm = name },
+                            label = { Text(name) },
+                        )
+                    }
+                }
+                Text(
+                    text = when {
+                        busy -> "Calculating…"
+                        computed == null -> "Could not read the file"
+                        else -> computed.orEmpty()
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = expected,
+                    onValueChange = { expected = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Expected hash (optional)") },
+                    singleLine = true,
+                )
+                if (normalized.isNotEmpty() && computed != null) {
+                    Text(
+                        text = if (matches) "Matches" else "Does not match",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (matches) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
 }
 
 @Composable

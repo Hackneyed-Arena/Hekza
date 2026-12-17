@@ -104,6 +104,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     onPauseAll = viewModel::pauseAll,
                     onResumeAll = viewModel::resumeAll,
                     onSettings = { tab = HekzaTab.SETTINGS },
+                    onChecksum = viewModel::checksum,
                     onAbout = { showAbout = true },
                     modifier = Modifier.fillMaxSize(),
                 )

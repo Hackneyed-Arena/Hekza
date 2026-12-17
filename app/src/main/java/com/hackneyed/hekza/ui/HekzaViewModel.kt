@@ -103,6 +103,30 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Hash of the finished file, or null when it cannot be read. */
+    suspend fun checksum(download: DownloadEntity, algorithm: String): String? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val context = getApplication<Application>()
+                val target = download.targetUri ?: return@runCatching null
+                val stream = if (target.startsWith("content://")) {
+                    context.contentResolver.openInputStream(Uri.parse(target))
+                } else {
+                    File(target).inputStream()
+                } ?: return@runCatching null
+                stream.use { input ->
+                    val digest = java.security.MessageDigest.getInstance(algorithm)
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        digest.update(buffer, 0, read)
+                    }
+                    digest.digest().joinToString("") { byte -> "%02x".format(byte) }
+                }
+            }.getOrNull()
+        }
+
     fun toggle(download: DownloadEntity) {
         when (download.statusEnum) {
             DownloadStatus.ACTIVE -> engine.pause(download.id)

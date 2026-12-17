@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -54,6 +55,7 @@ fun DownloadRow(
     download: DownloadEntity,
     onToggle: () -> Unit,
     onOpen: () -> Unit,
+    onVerify: () -> Unit,
     onDeleteRequest: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -134,6 +136,7 @@ fun DownloadRow(
             download = download,
             onToggle = onToggle,
             onOpen = onOpen,
+            onVerify = onVerify,
         )
     }
 }
@@ -143,6 +146,7 @@ private fun DownloadRowContent(
     download: DownloadEntity,
     onToggle: () -> Unit,
     onOpen: () -> Unit,
+    onVerify: () -> Unit,
 ) {
     val visual = fileVisualFor(download.fileName, download.mimeType)
     val status = download.statusEnum
@@ -198,12 +202,21 @@ private fun DownloadRowContent(
                 }
 
                 if (completed) {
-                    IconButton(onClick = onOpen) {
-                        Icon(
-                            imageVector = Icons.Rounded.OpenInNew,
-                            contentDescription = "Open",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    Row {
+                        IconButton(onClick = onVerify) {
+                            Icon(
+                                imageVector = Icons.Rounded.Fingerprint,
+                                contentDescription = "Verify checksum",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = onOpen) {
+                            Icon(
+                                imageVector = Icons.Rounded.OpenInNew,
+                                contentDescription = "Open",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 } else {
                     IconButton(onClick = onToggle) {
