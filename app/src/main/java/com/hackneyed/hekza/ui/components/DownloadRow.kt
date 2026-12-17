@@ -18,8 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Fingerprint
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
@@ -60,8 +58,6 @@ fun DownloadRow(
     download: DownloadEntity,
     onToggle: () -> Unit,
     onOpen: () -> Unit,
-    onVerify: () -> Unit,
-    onInspect: () -> Unit,
     onEditLink: () -> Unit,
     onDeleteRequest: () -> Unit,
     modifier: Modifier = Modifier,
@@ -148,8 +144,6 @@ fun DownloadRow(
             download = download,
             onToggle = onToggle,
             onOpen = onOpen,
-            onVerify = onVerify,
-            onInspect = onInspect,
             onEditLink = onEditLink,
             selected = selected,
             selectionMode = selectionMode,
@@ -164,8 +158,6 @@ private fun DownloadRowContent(
     download: DownloadEntity,
     onToggle: () -> Unit,
     onOpen: () -> Unit,
-    onVerify: () -> Unit,
-    onInspect: () -> Unit,
     onEditLink: () -> Unit,
     selected: Boolean,
     selectionMode: Boolean,
@@ -246,28 +238,12 @@ private fun DownloadRowContent(
                 if (selectionMode) {
                     // Row actions belong to normal mode; the row itself toggles.
                 } else if (completed) {
-                    Row {
-                        IconButton(onClick = onInspect) {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
-                                contentDescription = "File info",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(onClick = onVerify) {
-                            Icon(
-                                imageVector = Icons.Rounded.Fingerprint,
-                                contentDescription = "Verify checksum",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(onClick = onOpen) {
-                            Icon(
-                                imageVector = Icons.Rounded.OpenInNew,
-                                contentDescription = "Open",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                    IconButton(onClick = onOpen) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInNew,
+                            contentDescription = "Open",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 } else {
                     IconButton(onClick = onToggle) {

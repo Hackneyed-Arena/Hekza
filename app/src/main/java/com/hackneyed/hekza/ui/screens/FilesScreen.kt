@@ -25,6 +25,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Info
@@ -168,6 +171,21 @@ fun FilesScreen(
                     }
                 },
                 actions = {
+                    val selectedItems = downloads.filter { it.id in selectedIds }
+                    if (selectedItems.size == 1 &&
+                        selectedItems.first().statusEnum == DownloadStatus.COMPLETED
+                    ) {
+                        val item = selectedItems.first()
+                        IconButton(onClick = { inspectDownload = item; inspection = null }) {
+                            Icon(Icons.Rounded.Info, "File info")
+                        }
+                        IconButton(onClick = { verifyDownload = item }) {
+                            Icon(Icons.Rounded.Fingerprint, "Verify checksum")
+                        }
+                        IconButton(onClick = { onOpen(item) }) {
+                            Icon(Icons.Rounded.OpenInNew, "Open")
+                        }
+                    }
                     IconButton(onClick = { showDeleteSelected = true }) {
                         Icon(Icons.Rounded.Delete, "Delete")
                     }
@@ -382,8 +400,6 @@ fun FilesScreen(
                         download = download,
                         onToggle = { onToggle(download) },
                         onOpen = { onOpen(download) },
-                        onVerify = { verifyDownload = download },
-                        onInspect = { inspectDownload = download; inspection = null },
                         onEditLink = { editLinkDownload = download },
                         onDeleteRequest = { pendingDelete = download },
                         selected = download.id in selectedIds,
