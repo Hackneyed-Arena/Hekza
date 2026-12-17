@@ -1,6 +1,7 @@
 package com.hackneyed.hekza.ui
 
 import android.app.Application
+import android.net.Uri
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,7 +14,11 @@ import com.hackneyed.hekza.di.ServiceLocator
 import com.hackneyed.hekza.downloader.DownloadFiles
 import com.hackneyed.hekza.downloader.DownloadOpener
 import com.hackneyed.hekza.downloader.ProbeResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -111,6 +116,120 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
     fun pauseAll() = engine.pauseAll()
 
     fun resumeAll() = engine.resumeAll()
+
+    /** Writes the current download list as JSON or CSV to [uri]. */
+    fun exportDownloads(uri: Uri, csv: Boolean) {
+        val items = downloads.value
+        viewModelScope.launch(Dispatchers.IO) {
+            val context = getApplication<Application>()
+            val body = if (csv) {
+                buildString {
+                    appendLine(
+                        "fileName,url,status,totalBytes,downloadedBytes,folderPath,mimeType",
+                    )
+                    items.forEach { d ->
+                        appendLine(
+                            listOf(
+                                d.fileName,
+                                d.url,
+                                d.status,
+                                d.totalBytes,
+                                d.downloadedBytes,
+                                d.folderPath,
+                                d.mimeType,
+                            ).joinToString(",") { escapeCsv(it.toString()) },
+                        )
+                    }
+                }
+            } else {
+                val array = JSONArray()
+                items.forEach { d ->
+                    array.put(
+                        JSONObject()
+                            .put("fileName", d.fileName)
+                            .put("url", d.url)
+                            .put("status", d.status)
+                            .put("totalBytes", d.totalBytes)
+                            .put("downloadedBytes", d.downloadedBytes)
+                            .put("folderPath", d.folderPath)
+                            .put("mimeType", d.mimeType)
+                            .put("createdAt", d.createdAt),
+                    )
+                }
+                JSONObject()
+                    .put("app", "Hekza")
+                    .put("version", 1)
+                    .put("exportedAt", System.currentTimeMillis())
+                    .put("downloads", array)
+                    .toString(2)
+            }
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(body.toByteArray())
+                }
+            }.onFailure {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Export failed", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    /** Re-queues unfinished entries from an exported JSON file. */
+    fun importDownloads(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val context = getApplication<Application>()
+            val text = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            val items = runCatching {
+                val root = JSONObject(text.orEmpty())
+                val array = root.optJSONArray("downloads") ?: JSONArray()
+                (0 until array.length()).mapNotNull { index ->
+                    val json = array.optJSONObject(index) ?: return@mapNotNull null
+                    if (json.optString("status") == DownloadStatus.COMPLETED.name) return@mapNotNull null
+                    val url = json.optString("url")
+                    if (url.isBlank()) return@mapNotNull null
+                    url to json.optString("fileName").ifBlank { DownloadFiles.fileNameFromUrl(url) }
+                }
+            }.getOrDefault(emptyList())
+            if (items.isEmpty()) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Nothing to import", Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+            }
+            val folder = settings.value.defaultFolder
+            items.forEach { (url, fileName) ->
+                val sanitized = uniqueFileName(
+                    base = DownloadFiles.sanitizeFileName(fileName),
+                    folderPath = folder.path,
+                )
+                val id = repository.insert(
+                    DownloadEntity(
+                        url = url,
+                        fileName = sanitized,
+                        mimeType = DownloadFiles.guessMimeType(sanitized),
+                        folderUri = folder.uri,
+                        folderPath = folder.path,
+                        status = DownloadStatus.QUEUED.name,
+                        segmentCount = settings.value.segments,
+                    ),
+                )
+                engine.start(id)
+            }
+            withContext(Dispatchers.Main) {
+                Toast.makeText(context, "Imported ${items.size}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun escapeCsv(value: String): String =
+        if (value.contains(',') || value.contains('"') || value.contains('\n')) {
+            "\"" + value.replace("\"", "\"\"") + "\""
+        } else {
+            value
+        }
 
     fun open(download: DownloadEntity) {
         val context = getApplication<Application>()

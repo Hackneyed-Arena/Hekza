@@ -23,6 +23,8 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
@@ -70,6 +72,8 @@ fun SettingsScreen(
     onSpeedLimitChange: (Long) -> Unit,
     onSearchEngineChange: (String) -> Unit,
     onAdBlockChange: (Boolean) -> Unit,
+    onExportDownloads: (android.net.Uri) -> Unit,
+    onImportDownloads: (android.net.Uri) -> Unit,
     onAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -79,6 +83,17 @@ fun SettingsScreen(
     var concurrentMenu by remember { mutableStateOf(false) }
     var speedMenu by remember { mutableStateOf(false) }
     var engineMenu by remember { mutableStateOf(false) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) onExportDownloads(uri)
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) onImportDownloads(uri)
+    }
 
     val folderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
@@ -384,6 +399,46 @@ fun SettingsScreen(
                             Switch(
                                 checked = settings.adBlock,
                                 onCheckedChange = onAdBlockChange,
+                            )
+                        },
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Column {
+                    SettingRow(
+                        icon = Icons.Rounded.FileUpload,
+                        title = "Export downloads",
+                        subtitle = "Save the download list as JSON",
+                        onClick = { exportLauncher.launch("hekza-downloads.json") },
+                        trailing = {
+                            Icon(
+                                Icons.Rounded.ChevronRight,
+                                null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+                    SettingRow(
+                        icon = Icons.Rounded.FileDownload,
+                        title = "Import downloads",
+                        subtitle = "Re-queue unfinished links from a backup",
+                        onClick = {
+                            importLauncher.launch(arrayOf("application/json", "text/plain"))
+                        },
+                        trailing = {
+                            Icon(
+                                Icons.Rounded.ChevronRight,
+                                null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         },
                     )
