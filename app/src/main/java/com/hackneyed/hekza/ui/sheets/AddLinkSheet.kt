@@ -34,6 +34,10 @@ fun AddLinkSheet(
     onConfirm: (String) -> Unit,
 ) {
     var url by rememberSaveable { mutableStateOf("") }
+    val trimmed = url.trim()
+    val valid = trimmed.startsWith("http://") ||
+        trimmed.startsWith("https://") ||
+        trimmed.startsWith("magnet:?")
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -56,6 +60,12 @@ fun AddLinkSheet(
                     keyboardType = KeyboardType.Uri,
                     imeAction = ImeAction.Go,
                 ),
+                isError = trimmed.isNotEmpty() && !valid,
+                supportingText = {
+                    if (trimmed.isNotEmpty() && !valid) {
+                        Text("Enter an http(s) link or a magnet link")
+                    }
+                },
             )
             Spacer(Modifier.height(2.dp))
             Row(
@@ -65,8 +75,8 @@ fun AddLinkSheet(
             ) {
                 TextButton(onClick = onDismiss) { Text("Cancel") }
                 Button(
-                    onClick = { onConfirm(url.trim()) },
-                    enabled = url.isNotBlank(),
+                    onClick = { onConfirm(trimmed) },
+                    enabled = valid,
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Text("Continue")

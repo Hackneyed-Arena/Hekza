@@ -331,18 +331,21 @@ class DownloadManagerEngine(
 
     /** Probe used by the confirmation sheet to show size/MIME/qualities. */
     suspend fun probe(url: String): ProbeResult = withContext(Dispatchers.IO) {
-        val blob = blobCacheFile(url)
-        when {
-            blob != null -> ProbeResult(
-                contentLength = blob.length(),
-                supportsRanges = true,
-            )
+        // A malformed URL must never crash the caller (the link sheet).
+        runCatching {
+            val blob = blobCacheFile(url)
+            when {
+                blob != null -> ProbeResult(
+                    contentLength = blob.length(),
+                    supportsRanges = true,
+                )
 
-            url.startsWith(DownloadFiles.BLOB_CACHE_PREFIX) -> ProbeResult()
-            HlsPlaylistParser.isHls(url) -> probeHls(url)
-            DashParser.isDash(url) -> probeDash(url)
-            else -> probeFile(url)
-        }
+                url.startsWith(DownloadFiles.BLOB_CACHE_PREFIX) -> ProbeResult()
+                HlsPlaylistParser.isHls(url) -> probeHls(url)
+                DashParser.isDash(url) -> probeDash(url)
+                else -> probeFile(url)
+            }
+        }.getOrDefault(ProbeResult())
     }
 
     private fun probeHls(url: String): ProbeResult = runCatching {
