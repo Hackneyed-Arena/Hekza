@@ -1,6 +1,9 @@
 package com.hackneyed.hekza.ui.screens
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Environment
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -53,6 +57,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +67,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.documentfile.provider.DocumentFile
 import com.hackneyed.hekza.data.AppSettings
 import com.hackneyed.hekza.data.FolderRef
@@ -95,6 +103,18 @@ fun SettingsScreen(
     var concurrentMenu by remember { mutableStateOf(false) }
     var showProxyDialog by remember { mutableStateOf(false) }
     var timeDialog by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
+    var allFilesAccess by remember { mutableStateOf(Environment.isExternalStorageManager()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    // Re-read the grant when coming back from the system settings page.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                allFilesAccess = Environment.isExternalStorageManager()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var speedMenu by remember { mutableStateOf(false) }
     var engineMenu by remember { mutableStateOf(false) }
 
@@ -194,6 +214,40 @@ fun SettingsScreen(
                             )
                         }
                     }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    SettingRow(
+                        icon = Icons.Rounded.FolderShared,
+                        title = "All files access",
+                        subtitle = if (allFilesAccess) {
+                            "Torrents save directly to the chosen folder"
+                        } else {
+                            "Let torrents save straight into Downloads"
+                        },
+                        onClick = {
+                            val intent = Intent(
+                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:${context.packageName}"),
+                            )
+                            runCatching { context.startActivity(intent) }
+                                .onFailure {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION,
+                                            ),
+                                        )
+                                    }
+                                }
+                        },
+                        trailing = {
+                            ValuePill(if (allFilesAccess) "Allowed" else "Off")
+                        },
+                    )
 
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),

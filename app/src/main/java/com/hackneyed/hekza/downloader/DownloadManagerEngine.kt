@@ -452,9 +452,12 @@ class DownloadManagerEngine(
 
         try {
             if (torrents.isTorrentUrl(download.url)) {
-                // Torrents need a real filesystem path, so they go to the
-                // app's external files directory.
-                val saveDir = File(
+                // Torrents need a real filesystem path. Use the chosen
+                // folder directly when possible, otherwise stage in app
+                // storage and copy the finished files over.
+                val folder = settings.settings.value.defaultFolder
+                val directDir = torrents.directSaveDir(folder)
+                val saveDir = directDir ?: File(
                     context.getExternalFilesDir(null) ?: context.filesDir,
                     "Download/Torrents",
                 )
@@ -472,19 +475,25 @@ class DownloadManagerEngine(
                     }
                 }
                 finalTotal = result.totalBytes
-                // Move the finished files to the user's chosen folder.
-                val copied = torrents.copyToFolder(
-                    saveDir,
-                    settings.settings.value.defaultFolder,
-                )
-                targetUri = copied ?: result.targetPath
-                if (copied != null) {
-                    // Persist where the finished file now lives so Open works.
-                    download = download.copy(
-                        folderPath = settings.settings.value.defaultFolder.path,
-                        targetUri = copied,
-                    )
-                    repository.update(download)
+                if (directDir != null) {
+                    // Already in the user's folder - nothing to move.
+                    targetUri = result.targetPath
+                    if (targetUri != null) {
+                        download = download.copy(targetUri = targetUri)
+                        repository.update(download)
+                    }
+                } else {
+                    // Move the finished files to the user's chosen folder.
+                    val copied = torrents.copyToFolder(saveDir, folder)
+                    targetUri = copied ?: result.targetPath
+                    if (copied != null) {
+                        // Persist where the finished file now lives so Open works.
+                        download = download.copy(
+                            folderPath = folder.path,
+                            targetUri = copied,
+                        )
+                        repository.update(download)
+                    }
                 }
                 completed = true
                 return

@@ -1,6 +1,9 @@
 package com.hackneyed.hekza.downloader
 
 import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.provider.DocumentsContract
 import com.hackneyed.hekza.data.DownloadEntity
 import com.hackneyed.hekza.data.DownloadStatus
 import com.hackneyed.hekza.data.FolderRef
@@ -107,6 +110,45 @@ class TorrentDownloader(private val context: Context) {
                 session.remove(handle)
             }
         }
+    }
+
+    /**
+     * A real filesystem path for [folder] when libtorrent can write to it
+     * directly: always for app storage, and for Downloads/SAF folder picks
+     * once the user granted "All files access". Null means stage + copy.
+     */
+    fun directSaveDir(folder: FolderRef): File? {
+        val dir = when {
+            folder.uri == null -> File(
+                context.getExternalFilesDir(null) ?: context.filesDir,
+                folder.path.trim('/'),
+            )
+
+            folder.isMediaStore -> {
+                if (!Environment.isExternalStorageManager()) return null
+                File(Environment.getExternalStorageDirectory(), folder.path.trim('/'))
+            }
+
+            else -> {
+                if (!Environment.isExternalStorageManager()) return null
+                treeUriToFile(Uri.parse(folder.uri)) ?: return null
+            }
+        }
+        return runCatching { if (dir.exists() || dir.mkdirs()) dir else null }.getOrNull()
+    }
+
+    /** Maps a SAF tree URI (primary or SD-card volume) to a real path. */
+    private fun treeUriToFile(tree: Uri): File? {
+        val documentId = runCatching { DocumentsContract.getTreeDocumentId(tree) }
+            .getOrNull() ?: return null
+        val volume = documentId.substringBefore(':', "")
+        val relative = documentId.substringAfter(':', "")
+        val root = when {
+            volume == "primary" -> Environment.getExternalStorageDirectory()
+            volume.matches(Regex("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")) -> File("/storage/$volume")
+            else -> return null
+        }
+        return File(root, relative)
     }
 
     /**
