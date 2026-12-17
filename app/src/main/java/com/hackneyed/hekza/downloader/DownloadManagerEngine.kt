@@ -49,6 +49,11 @@ import okhttp3.Response
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -77,10 +82,38 @@ class DownloadManagerEngine(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /**
+     * Reads the proxy setting per request, so changing it in Settings applies
+     * to running and future downloads without rebuilding the client. "system"
+     * keeps whatever the OS proxy or VPN provides.
+     */
+    private val proxySelector = object : ProxySelector() {
+        override fun select(uri: URI): List<Proxy> {
+            val current = settings.settings.value
+            val address = if (current.proxyHost.isNotBlank()) {
+                InetSocketAddress(current.proxyHost, current.proxyPort)
+            } else {
+                null
+            }
+            return when {
+                current.proxyType == "http" && address != null ->
+                    listOf(Proxy(Proxy.Type.HTTP, address))
+
+                current.proxyType == "socks" && address != null ->
+                    listOf(Proxy(Proxy.Type.SOCKS, address))
+
+                else -> ProxySelector.getDefault()?.select(uri) ?: listOf(Proxy.NO_PROXY)
+            }
+        }
+
+        override fun connectFailed(uri: URI, sa: SocketAddress, ioe: IOException) = Unit
+    }
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
+        .proxySelector(proxySelector)
         .build()
 
     private val jobs = ConcurrentHashMap<Long, Job>()

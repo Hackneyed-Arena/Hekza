@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -37,11 +38,15 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -69,6 +74,7 @@ fun SettingsScreen(
     onMaxConcurrentChange: (Int) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
     onPauseOnLowBatteryChange: (Boolean) -> Unit,
+    onProxyChange: (String, String, Int) -> Unit,
     onSpeedLimitChange: (Long) -> Unit,
     onSearchEngineChange: (String) -> Unit,
     onAdBlockChange: (Boolean) -> Unit,
@@ -81,6 +87,7 @@ fun SettingsScreen(
     var folderMenu by remember { mutableStateOf(false) }
     var segmentsMenu by remember { mutableStateOf(false) }
     var concurrentMenu by remember { mutableStateOf(false) }
+    var showProxyDialog by remember { mutableStateOf(false) }
     var speedMenu by remember { mutableStateOf(false) }
     var engineMenu by remember { mutableStateOf(false) }
 
@@ -267,6 +274,31 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    SettingRow(
+                        icon = Icons.Rounded.VpnKey,
+                        title = "Proxy",
+                        subtitle = when (settings.proxyType) {
+                            "http" -> "HTTP · ${settings.proxyHost}:${settings.proxyPort}"
+                            "socks" -> "SOCKS5 · ${settings.proxyHost}:${settings.proxyPort}"
+                            else -> "System proxy or VPN"
+                        },
+                        onClick = { showProxyDialog = true },
+                        trailing = {
+                            ValuePill(
+                                when (settings.proxyType) {
+                                    "http" -> "HTTP"
+                                    "socks" -> "SOCKS5"
+                                    else -> "System"
+                                },
+                            )
+                        },
+                    )
 
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -478,8 +510,92 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
+
+            if (showProxyDialog) {
+                ProxyDialog(
+                    type = settings.proxyType,
+                    host = settings.proxyHost,
+                    port = settings.proxyPort,
+                    onDismiss = { showProxyDialog = false },
+                    onConfirm = { type, host, port ->
+                        onProxyChange(type, host, port)
+                        showProxyDialog = false
+                    },
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun ProxyDialog(
+    type: String,
+    host: String,
+    port: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String, Int) -> Unit,
+) {
+    var selected by remember { mutableStateOf(type) }
+    var hostValue by remember { mutableStateOf(host) }
+    var portValue by remember { mutableStateOf(port.toString()) }
+    val portNumber = portValue.toIntOrNull()
+    val valid = selected == "system" ||
+        (hostValue.isNotBlank() && portNumber != null && portNumber in 1..65535)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Proxy") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        "system" to "System",
+                        "http" to "HTTP",
+                        "socks" to "SOCKS5",
+                    ).forEach { (id, label) ->
+                        FilterChip(
+                            selected = selected == id,
+                            onClick = { selected = id },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                if (selected == "system") {
+                    Text(
+                        text = "Traffic follows the system proxy or VPN.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = hostValue,
+                        onValueChange = { hostValue = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Host") },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = portValue,
+                        onValueChange = { portValue = it.filter(Char::isDigit) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Port") },
+                        singleLine = true,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(selected, hostValue, portNumber ?: 8080) },
+                enabled = valid,
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable

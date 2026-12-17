@@ -370,6 +370,9 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setMaxConcurrent(count: Int) = settingsStore.setMaxConcurrent(count)
 
+    fun setProxy(type: String, host: String, port: Int) =
+        settingsStore.setProxy(type, host, port)
+
     fun setPauseOnLowBattery(enabled: Boolean) {
         settingsStore.setPauseOnLowBattery(enabled)
         if (!enabled) engine.retryAfterPowerSetting()

@@ -36,6 +36,9 @@ data class AppSettings(
     val adBlock: Boolean = true,
     val maxConcurrent: Int = 3,
     val pauseOnLowBattery: Boolean = true,
+    val proxyType: String = "system",
+    val proxyHost: String = "",
+    val proxyPort: Int = 8080,
 )
 
 class SettingsStore(context: Context) {
@@ -64,6 +67,9 @@ class SettingsStore(context: Context) {
             adBlock = prefs.getBoolean(KEY_AD_BLOCK, true),
             maxConcurrent = prefs.getInt(KEY_MAX_CONCURRENT, 3).coerceIn(1, 10),
             pauseOnLowBattery = prefs.getBoolean(KEY_PAUSE_LOW_BATTERY, true),
+            proxyType = prefs.getString(KEY_PROXY_TYPE, "system") ?: "system",
+            proxyHost = prefs.getString(KEY_PROXY_HOST, "").orEmpty(),
+            proxyPort = prefs.getInt(KEY_PROXY_PORT, 8080),
         )
     }
 
@@ -107,6 +113,18 @@ class SettingsStore(context: Context) {
         _settings.update { it.copy(pauseOnLowBattery = enabled) }
     }
 
+    fun setProxy(type: String, host: String, port: Int) {
+        val clamped = port.coerceIn(1, 65535)
+        prefs.edit()
+            .putString(KEY_PROXY_TYPE, type)
+            .putString(KEY_PROXY_HOST, host.trim())
+            .putInt(KEY_PROXY_PORT, clamped)
+            .apply()
+        _settings.update {
+            it.copy(proxyType = type, proxyHost = host.trim(), proxyPort = clamped)
+        }
+    }
+
     fun setMaxConcurrent(count: Int) {
         val clamped = count.coerceIn(1, 10)
         prefs.edit().putInt(KEY_MAX_CONCURRENT, clamped).apply()
@@ -123,6 +141,9 @@ class SettingsStore(context: Context) {
         private const val KEY_AD_BLOCK = "ad_block"
         private const val KEY_MAX_CONCURRENT = "max_concurrent"
         private const val KEY_PAUSE_LOW_BATTERY = "pause_low_battery"
+        private const val KEY_PROXY_TYPE = "proxy_type"
+        private const val KEY_PROXY_HOST = "proxy_host"
+        private const val KEY_PROXY_PORT = "proxy_port"
 
         private val DOWNLOAD_PATHS = setOf("/Download", "/Download/Media", "/Download/APKs")
 
