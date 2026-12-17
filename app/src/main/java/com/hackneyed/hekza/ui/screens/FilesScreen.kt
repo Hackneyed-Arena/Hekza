@@ -50,7 +50,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.AlertDialog
@@ -162,15 +161,36 @@ fun FilesScreen(
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
     ) {
-        if (selectedIds.isNotEmpty()) {
-            TopAppBar(
-                title = { Text("${selectedIds.size} selected") },
-                navigationIcon = {
+        LargeTopAppBar(
+            title = {
+                if (selectedIds.isNotEmpty()) {
+                    Text("${selectedIds.size} selected")
+                } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 16.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Text("Downloads", modifier = Modifier.weight(1f))
+                    Text(
+                        text = Format.speed(aggregateSpeed),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
+                }
+            },
+            navigationIcon = {
+                if (selectedIds.isNotEmpty()) {
                     IconButton(onClick = { selectedIds = emptySet() }) {
                         Icon(Icons.Rounded.Close, "Clear selection")
                     }
-                },
-                actions = {
+                }
+            },
+            actions = {
+                if (selectedIds.isNotEmpty()) {
                     val selectedItems = downloads.filter { it.id in selectedIds }
                     if (selectedItems.size == 1 &&
                         selectedItems.first().statusEnum == DownloadStatus.COMPLETED
@@ -189,30 +209,7 @@ fun FilesScreen(
                     IconButton(onClick = { showDeleteSelected = true }) {
                         Icon(Icons.Rounded.Delete, "Delete")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-            )
-        } else {
-        LargeTopAppBar(
-            title = {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(end = 16.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    Text("Downloads", modifier = Modifier.weight(1f))
-                    Text(
-                        text = Format.speed(aggregateSpeed),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    )
-                }
-            },
-            actions = {
+                } else {
                 // The lens hides while the search bar is open; the bar's own
                 // close button brings it back.
                 if (!searchExpanded) {
@@ -291,13 +288,13 @@ fun FilesScreen(
                         )
                     }
                 }
+                }
             },
             scrollBehavior = scrollBehavior,
             colors = TopAppBarDefaults.largeTopAppBarColors(
                 containerColor = MaterialTheme.colorScheme.surface,
             ),
         )
-        }
 
         AnimatedVisibility(visible = searchExpanded && selectedIds.isEmpty()) {
             TextField(
