@@ -420,7 +420,15 @@ fun FilesScreen(
         val hasCompleted = items.any { it.statusEnum == DownloadStatus.COMPLETED }
         AlertDialog(
             onDismissRequest = { showDeleteSelected = false },
-            title = { Text("Remove ${items.size} downloads?") },
+            title = {
+                Text(
+                    if (items.size == 1) {
+                        "Remove 1 download?"
+                    } else {
+                        "Remove ${items.size} downloads?"
+                    },
+                )
+            },
             text = {
                 Text(
                     if (hasCompleted) {
@@ -438,7 +446,7 @@ fun FilesScreen(
                         showDeleteSelected = false
                     },
                 ) {
-                    Text("Keep files")
+                    Text(if (hasCompleted) "Keep files" else "Remove")
                 }
             },
             dismissButton = {
