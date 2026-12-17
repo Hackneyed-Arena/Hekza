@@ -1,9 +1,13 @@
 package com.hackneyed.hekza.downloader
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.BatteryManager
 import android.os.SystemClock
 import com.hackneyed.hekza.data.DownloadRepository
 import com.hackneyed.hekza.data.DownloadStatus
@@ -15,6 +19,7 @@ import com.hackneyed.hekza.downloader.stream.StreamAssembler
 import com.hackneyed.hekza.downloader.stream.StreamManifest
 import com.hackneyed.hekza.downloader.stream.StreamVariant
 import com.hackneyed.hekza.downloader.stream.UnsupportedStreamException
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -83,6 +88,9 @@ class DownloadManagerEngine(
     private val pending = ArrayDeque<Long>()
     private val queueLock = Any()
 
+    /** Downloads paused because of a low battery, waiting for a charger. */
+    private val powerPaused = ConcurrentHashMap.newKeySet<Long>()
+
     private val speeds = MutableStateFlow<Map<Long, Long>>(emptyMap())
 
     private val speedLimiter = SpeedLimiter { settings.settings.value.speedLimitBytesPerSec }
@@ -102,6 +110,29 @@ class DownloadManagerEngine(
                     },
                 )
         }
+        runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                object : BroadcastReceiver() {
+                    override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                        when (intent?.action) {
+                            Intent.ACTION_BATTERY_LOW ->
+                                if (settings.settings.value.pauseOnLowBattery) pauseForPower()
+
+                            Intent.ACTION_POWER_CONNECTED -> resumeAfterPower()
+                            Intent.ACTION_BATTERY_OKAY -> resumeAfterPower()
+                        }
+                    }
+                },
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_BATTERY_LOW)
+                    addAction(Intent.ACTION_BATTERY_OKAY)
+                    addAction(Intent.ACTION_POWER_CONNECTED)
+                },
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
+
         // Raising the limit in Settings should start waiting downloads.
         scope.launch {
             settings.settings
@@ -114,6 +145,11 @@ class DownloadManagerEngine(
     /** Resume downloads that were parked because Wi-Fi only was enabled. */
     fun retryWaitingForWifi() {
         scope.launch { retryWaitingForWifiInternal() }
+    }
+
+    /** Resume charger-paused downloads when the battery rule is turned off. */
+    fun retryAfterPowerSetting() {
+        if (!settings.settings.value.pauseOnLowBattery) resumeAfterPower()
     }
 
     private suspend fun retryWaitingForWifiInternal() {
@@ -343,6 +379,11 @@ class DownloadManagerEngine(
             return
         }
 
+        if (settings.settings.value.pauseOnLowBattery && !isCharging() && isBatteryLow()) {
+            repository.setStatusIfRunning(id, DownloadStatus.PAUSED, WAITING_FOR_POWER)
+            return
+        }
+
         repository.activate(id)
 
         // Keep the local copy in sync with the database: later full-entity
@@ -517,7 +558,11 @@ class DownloadManagerEngine(
                         failed.message ?: "Download failed",
                     )
 
-                    else -> repository.setStatusIfRunning(id, DownloadStatus.PAUSED)
+                    else -> repository.setStatusIfRunning(
+                        id,
+                        DownloadStatus.PAUSED,
+                        if (powerPaused.remove(id)) WAITING_FOR_POWER else null,
+                    )
                 }
             }
         }
@@ -827,6 +872,52 @@ class DownloadManagerEngine(
         }
     }
 
+    private fun batteryState(): Intent? =
+        context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+
+    private fun isCharging(): Boolean =
+        (batteryState()?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+
+    private fun isBatteryLow(): Boolean {
+        val intent = batteryState() ?: return false
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        if (level < 0 || scale <= 0) return false
+        return level * 100 / scale <= 15
+    }
+
+    /** Pauses every running download, remembering why. */
+    private fun pauseForPower() {
+        scope.launch {
+            val running = repository.getRunning()
+            powerPaused.addAll(running.map { it.id })
+            running.forEach { download ->
+                synchronized(queueLock) { pending.remove(download.id) }
+                val job = jobs[download.id]
+                if (job != null) {
+                    job.cancel()
+                } else {
+                    repository.setStatusIfRunning(
+                        download.id,
+                        DownloadStatus.PAUSED,
+                        WAITING_FOR_POWER,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun resumeAfterPower() {
+        scope.launch {
+            repository.getUnfinished()
+                .filter {
+                    it.statusEnum == DownloadStatus.PAUSED &&
+                        it.errorMessage == WAITING_FOR_POWER
+                }
+                .forEach { start(it.id) }
+        }
+    }
+
     private fun isUnmetered(): Boolean {
         val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return false
         val network = connectivity.activeNetwork ?: return false
@@ -849,5 +940,6 @@ class DownloadManagerEngine(
         private const val RETRY_BASE_DELAY_MS = 800L
         private const val SERVICE_STOP_GRACE_MS = 2_500L
         const val WAITING_FOR_WIFI = "Waiting for Wi-Fi"
+        const val WAITING_FOR_POWER = "Waiting for charger"
     }
 }

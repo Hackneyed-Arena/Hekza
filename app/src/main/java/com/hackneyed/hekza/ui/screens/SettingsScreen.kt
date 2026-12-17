@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
@@ -65,6 +66,7 @@ fun SettingsScreen(
     onSegmentsChange: (Int) -> Unit,
     onMaxConcurrentChange: (Int) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
+    onPauseOnLowBatteryChange: (Boolean) -> Unit,
     onSpeedLimitChange: (Long) -> Unit,
     onSearchEngineChange: (String) -> Unit,
     onAdBlockChange: (Boolean) -> Unit,
@@ -250,6 +252,24 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    SettingRow(
+                        icon = Icons.Rounded.BatteryAlert,
+                        title = "Pause on low battery",
+                        subtitle = "Resume automatically when plugged in",
+                        onClick = { onPauseOnLowBatteryChange(!settings.pauseOnLowBattery) },
+                        trailing = {
+                            Switch(
+                                checked = settings.pauseOnLowBattery,
+                                onCheckedChange = onPauseOnLowBatteryChange,
+                            )
+                        },
+                    )
 
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),

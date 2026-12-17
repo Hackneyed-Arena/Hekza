@@ -116,6 +116,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     onSegmentsChange = { segments -> viewModel.setSegments(segments) },
                     onMaxConcurrentChange = { count -> viewModel.setMaxConcurrent(count) },
                     onWifiOnlyChange = { enabled -> viewModel.setWifiOnly(enabled) },
+                    onPauseOnLowBatteryChange = { enabled -> viewModel.setPauseOnLowBattery(enabled) },
                     onSpeedLimitChange = { limit -> viewModel.setSpeedLimit(limit) },
                     onSearchEngineChange = { id -> viewModel.setSearchEngine(id) },
                     onAdBlockChange = viewModel::setAdBlock,

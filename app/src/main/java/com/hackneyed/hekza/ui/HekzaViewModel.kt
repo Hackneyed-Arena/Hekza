@@ -161,5 +161,10 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setMaxConcurrent(count: Int) = settingsStore.setMaxConcurrent(count)
 
+    fun setPauseOnLowBattery(enabled: Boolean) {
+        settingsStore.setPauseOnLowBattery(enabled)
+        if (!enabled) engine.retryAfterPowerSetting()
+    }
+
     fun setDefaultFolder(folder: FolderRef) = settingsStore.setDefaultFolder(folder)
 }

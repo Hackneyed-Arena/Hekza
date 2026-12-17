@@ -35,6 +35,7 @@ data class AppSettings(
     val searchEngine: String = "google",
     val adBlock: Boolean = true,
     val maxConcurrent: Int = 3,
+    val pauseOnLowBattery: Boolean = true,
 )
 
 class SettingsStore(context: Context) {
@@ -62,6 +63,7 @@ class SettingsStore(context: Context) {
             searchEngine = prefs.getString(KEY_SEARCH_ENGINE, "google") ?: "google",
             adBlock = prefs.getBoolean(KEY_AD_BLOCK, true),
             maxConcurrent = prefs.getInt(KEY_MAX_CONCURRENT, 3).coerceIn(1, 10),
+            pauseOnLowBattery = prefs.getBoolean(KEY_PAUSE_LOW_BATTERY, true),
         )
     }
 
@@ -100,6 +102,11 @@ class SettingsStore(context: Context) {
         _settings.update { it.copy(adBlock = enabled) }
     }
 
+    fun setPauseOnLowBattery(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PAUSE_LOW_BATTERY, enabled).apply()
+        _settings.update { it.copy(pauseOnLowBattery = enabled) }
+    }
+
     fun setMaxConcurrent(count: Int) {
         val clamped = count.coerceIn(1, 10)
         prefs.edit().putInt(KEY_MAX_CONCURRENT, clamped).apply()
@@ -115,6 +122,7 @@ class SettingsStore(context: Context) {
         private const val KEY_SEARCH_ENGINE = "search_engine"
         private const val KEY_AD_BLOCK = "ad_block"
         private const val KEY_MAX_CONCURRENT = "max_concurrent"
+        private const val KEY_PAUSE_LOW_BATTERY = "pause_low_battery"
 
         private val DOWNLOAD_PATHS = setOf("/Download", "/Download/Media", "/Download/APKs")
 
