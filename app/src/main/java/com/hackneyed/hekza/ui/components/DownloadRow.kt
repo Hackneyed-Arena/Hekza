@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -56,6 +57,7 @@ fun DownloadRow(
     onToggle: () -> Unit,
     onOpen: () -> Unit,
     onVerify: () -> Unit,
+    onEditLink: () -> Unit,
     onDeleteRequest: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -137,6 +139,7 @@ fun DownloadRow(
             onToggle = onToggle,
             onOpen = onOpen,
             onVerify = onVerify,
+            onEditLink = onEditLink,
         )
     }
 }
@@ -147,6 +150,7 @@ private fun DownloadRowContent(
     onToggle: () -> Unit,
     onOpen: () -> Unit,
     onVerify: () -> Unit,
+    onEditLink: () -> Unit,
 ) {
     val visual = fileVisualFor(download.fileName, download.mimeType)
     val status = download.statusEnum
@@ -237,6 +241,15 @@ private fun DownloadRowContent(
                             },
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    if (status == DownloadStatus.FAILED) {
+                        IconButton(onClick = onEditLink) {
+                            Icon(
+                                imageVector = Icons.Rounded.Link,
+                                contentDescription = "Update link",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

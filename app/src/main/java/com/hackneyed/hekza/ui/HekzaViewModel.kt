@@ -127,6 +127,22 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
             }.getOrNull()
         }
 
+    /** Replaces a dead link and resumes from the saved segment state. */
+    fun updateUrl(download: DownloadEntity, newUrl: String) {
+        val url = newUrl.trim()
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return
+        viewModelScope.launch {
+            repository.update(
+                download.copy(
+                    url = url,
+                    status = DownloadStatus.QUEUED.name,
+                    errorMessage = null,
+                ),
+            )
+            engine.start(download.id)
+        }
+    }
+
     fun toggle(download: DownloadEntity) {
         when (download.statusEnum) {
             DownloadStatus.ACTIVE -> engine.pause(download.id)

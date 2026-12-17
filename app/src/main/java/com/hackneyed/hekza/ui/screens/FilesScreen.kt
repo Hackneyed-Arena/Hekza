@@ -81,6 +81,7 @@ fun FilesScreen(
     onResumeAll: () -> Unit,
     onSettings: () -> Unit,
     onChecksum: suspend (DownloadEntity, String) -> String?,
+    onUpdateUrl: (DownloadEntity, String) -> Unit,
     onAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -90,6 +91,7 @@ fun FilesScreen(
     var menuExpanded by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<DownloadEntity?>(null) }
     var verifyDownload by remember { mutableStateOf<DownloadEntity?>(null) }
+    var editLinkDownload by remember { mutableStateOf<DownloadEntity?>(null) }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
@@ -297,6 +299,7 @@ fun FilesScreen(
                         onToggle = { onToggle(download) },
                         onOpen = { onOpen(download) },
                         onVerify = { verifyDownload = download },
+                        onEditLink = { editLinkDownload = download },
                         onDeleteRequest = { pendingDelete = download },
                     )
                 }
@@ -309,6 +312,17 @@ fun FilesScreen(
             download = download,
             onCompute = onChecksum,
             onDismiss = { verifyDownload = null },
+        )
+    }
+
+    editLinkDownload?.let { download ->
+        UpdateLinkDialog(
+            download = download,
+            onDismiss = { editLinkDownload = null },
+            onConfirm = { url ->
+                onUpdateUrl(download, url)
+                editLinkDownload = null
+            },
         )
     }
 
@@ -326,6 +340,47 @@ fun FilesScreen(
             },
         )
     }
+}
+
+@Composable
+private fun UpdateLinkDialog(
+    download: DownloadEntity,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var url by remember { mutableStateOf(download.url) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Update link") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "The new link must point to the same file to keep " +
+                        "the ${Format.bytes(download.downloadedBytes)} already downloaded.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("URL") },
+                    singleLine = true,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(url) },
+                enabled = url.startsWith("http://") || url.startsWith("https://"),
+            ) {
+                Text("Update & resume")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable
