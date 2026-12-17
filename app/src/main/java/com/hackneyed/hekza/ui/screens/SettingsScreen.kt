@@ -71,6 +71,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.documentfile.provider.DocumentFile
+import com.hackneyed.hekza.BuildConfig
 import com.hackneyed.hekza.data.AppSettings
 import com.hackneyed.hekza.data.FolderRef
 import com.hackneyed.hekza.data.SettingsStore
@@ -646,7 +647,7 @@ fun SettingsScreen(
             )
 
             Text(
-                text = "Hekza 1.0",
+                text = "Hekza ${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp),
