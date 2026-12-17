@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VpnKey
@@ -48,6 +49,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -77,6 +80,7 @@ fun SettingsScreen(
     onPauseOnLowBatteryChange: (Boolean) -> Unit,
     onProxyChange: (String, String, Int) -> Unit,
     onQuietHoursChange: (Boolean, Int, Int) -> Unit,
+    onCloseOnCompleteChange: (Boolean) -> Unit,
     onSpeedLimitChange: (Long) -> Unit,
     onSearchEngineChange: (String) -> Unit,
     onAdBlockChange: (Boolean) -> Unit,
@@ -90,8 +94,7 @@ fun SettingsScreen(
     var segmentsMenu by remember { mutableStateOf(false) }
     var concurrentMenu by remember { mutableStateOf(false) }
     var showProxyDialog by remember { mutableStateOf(false) }
-    var quietStartMenu by remember { mutableStateOf(false) }
-    var quietEndMenu by remember { mutableStateOf(false) }
+    var timeDialog by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
     var speedMenu by remember { mutableStateOf(false) }
     var engineMenu by remember { mutableStateOf(false) }
 
@@ -313,10 +316,7 @@ fun SettingsScreen(
                         icon = Icons.Rounded.Schedule,
                         title = "Download hours",
                         subtitle = if (settings.quietHours) {
-                            "Only %02d:00 – %02d:00".format(
-                                settings.quietStart,
-                                settings.quietEnd,
-                            )
+                            "Only ${timeLabel(settings.quietStart)} – ${timeLabel(settings.quietEnd)}"
                         } else {
                             "Run any time"
                         },
@@ -342,67 +342,43 @@ fun SettingsScreen(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                         )
-                        Box {
-                            SettingRow(
-                                icon = Icons.Rounded.Schedule,
-                                title = "Start time",
-                                subtitle = "Downloads resume at this hour",
-                                onClick = { quietStartMenu = true },
-                                trailing = { ValuePill("%02d:00".format(settings.quietStart)) },
-                            )
-                            DropdownMenu(
-                                expanded = quietStartMenu,
-                                onDismissRequest = { quietStartMenu = false },
-                            ) {
-                                (0..23).forEach { hour ->
-                                    DropdownMenuItem(
-                                        text = { Text("%02d:00".format(hour)) },
-                                        leadingIcon = {
-                                            if (hour == settings.quietStart) {
-                                                Icon(Icons.Rounded.Check, null)
-                                            }
-                                        },
-                                        onClick = {
-                                            quietStartMenu = false
-                                            onQuietHoursChange(true, hour, settings.quietEnd)
-                                        },
-                                    )
-                                }
-                            }
-                        }
+                        SettingRow(
+                            icon = Icons.Rounded.Schedule,
+                            title = "Start time",
+                            subtitle = "Downloads resume at this time",
+                            onClick = { timeDialog = true to settings.quietStart },
+                            trailing = { ValuePill(timeLabel(settings.quietStart)) },
+                        )
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                         )
-                        Box {
-                            SettingRow(
-                                icon = Icons.Rounded.Schedule,
-                                title = "End time",
-                                subtitle = "Downloads pause at this hour",
-                                onClick = { quietEndMenu = true },
-                                trailing = { ValuePill("%02d:00".format(settings.quietEnd)) },
-                            )
-                            DropdownMenu(
-                                expanded = quietEndMenu,
-                                onDismissRequest = { quietEndMenu = false },
-                            ) {
-                                (0..23).forEach { hour ->
-                                    DropdownMenuItem(
-                                        text = { Text("%02d:00".format(hour)) },
-                                        leadingIcon = {
-                                            if (hour == settings.quietEnd) {
-                                                Icon(Icons.Rounded.Check, null)
-                                            }
-                                        },
-                                        onClick = {
-                                            quietEndMenu = false
-                                            onQuietHoursChange(true, settings.quietStart, hour)
-                                        },
-                                    )
-                                }
-                            }
-                        }
+                        SettingRow(
+                            icon = Icons.Rounded.Schedule,
+                            title = "End time",
+                            subtitle = "Downloads pause at this time",
+                            onClick = { timeDialog = false to settings.quietEnd },
+                            trailing = { ValuePill(timeLabel(settings.quietEnd)) },
+                        )
                     }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    SettingRow(
+                        icon = Icons.Rounded.PowerSettingsNew,
+                        title = "Close when finished",
+                        subtitle = "Exit Hekza once the download queue is done",
+                        onClick = { onCloseOnCompleteChange(!settings.closeOnComplete) },
+                        trailing = {
+                            Switch(
+                                checked = settings.closeOnComplete,
+                                onCheckedChange = onCloseOnCompleteChange,
+                            )
+                        },
+                    )
 
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -615,6 +591,22 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
 
+            timeDialog?.let { (isStart, minutes) ->
+                TimeDialog(
+                    title = if (isStart) "Start time" else "End time",
+                    initialMinutes = minutes,
+                    onDismiss = { timeDialog = null },
+                    onConfirm = { picked ->
+                        timeDialog = null
+                        onQuietHoursChange(
+                            true,
+                            if (isStart) picked else settings.quietStart,
+                            if (isStart) settings.quietEnd else picked,
+                        )
+                    },
+                )
+            }
+
             if (showProxyDialog) {
                 ProxyDialog(
                     type = settings.proxyType,
@@ -629,6 +621,37 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+private fun timeLabel(minutes: Int): String =
+    "%02d:%02d".format(minutes / 60, minutes % 60)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimeDialog(
+    title: String,
+    initialMinutes: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit,
+) {
+    val state = rememberTimePickerState(
+        initialHour = initialMinutes / 60,
+        initialMinute = initialMinutes % 60,
+        is24Hour = true,
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { TimePicker(state = state) },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(state.hour * 60 + state.minute) }) {
+                Text("OK")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable

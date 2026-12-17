@@ -40,8 +40,10 @@ data class AppSettings(
     val proxyHost: String = "",
     val proxyPort: Int = 8080,
     val quietHours: Boolean = false,
-    val quietStart: Int = 23,
-    val quietEnd: Int = 7,
+    /** Minutes since midnight. */
+    val quietStart: Int = 23 * 60,
+    val quietEnd: Int = 7 * 60,
+    val closeOnComplete: Boolean = false,
 )
 
 class SettingsStore(context: Context) {
@@ -74,8 +76,16 @@ class SettingsStore(context: Context) {
             proxyHost = prefs.getString(KEY_PROXY_HOST, "").orEmpty(),
             proxyPort = prefs.getInt(KEY_PROXY_PORT, 8080),
             quietHours = prefs.getBoolean(KEY_QUIET_HOURS, false),
-            quietStart = prefs.getInt(KEY_QUIET_START, 23).coerceIn(0, 23),
-            quietEnd = prefs.getInt(KEY_QUIET_END, 7).coerceIn(0, 23),
+            // Older builds stored whole hours; multiply them into minutes.
+            quietStart = prefs.getInt(
+                KEY_QUIET_START_MIN,
+                prefs.getInt(KEY_QUIET_START, 23) * 60,
+            ).coerceIn(0, 1439),
+            quietEnd = prefs.getInt(
+                KEY_QUIET_END_MIN,
+                prefs.getInt(KEY_QUIET_END, 7) * 60,
+            ).coerceIn(0, 1439),
+            closeOnComplete = prefs.getBoolean(KEY_CLOSE_ON_COMPLETE, false),
         )
     }
 
@@ -134,16 +144,21 @@ class SettingsStore(context: Context) {
     fun setQuietHours(enabled: Boolean, start: Int, end: Int) {
         prefs.edit()
             .putBoolean(KEY_QUIET_HOURS, enabled)
-            .putInt(KEY_QUIET_START, start.coerceIn(0, 23))
-            .putInt(KEY_QUIET_END, end.coerceIn(0, 23))
+            .putInt(KEY_QUIET_START_MIN, start.coerceIn(0, 1439))
+            .putInt(KEY_QUIET_END_MIN, end.coerceIn(0, 1439))
             .apply()
         _settings.update {
             it.copy(
                 quietHours = enabled,
-                quietStart = start.coerceIn(0, 23),
-                quietEnd = end.coerceIn(0, 23),
+                quietStart = start.coerceIn(0, 1439),
+                quietEnd = end.coerceIn(0, 1439),
             )
         }
+    }
+
+    fun setCloseOnComplete(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CLOSE_ON_COMPLETE, enabled).apply()
+        _settings.update { it.copy(closeOnComplete = enabled) }
     }
 
     fun setMaxConcurrent(count: Int) {
@@ -168,6 +183,9 @@ class SettingsStore(context: Context) {
         private const val KEY_QUIET_HOURS = "quiet_hours"
         private const val KEY_QUIET_START = "quiet_start"
         private const val KEY_QUIET_END = "quiet_end"
+        private const val KEY_QUIET_START_MIN = "quiet_start_min"
+        private const val KEY_QUIET_END_MIN = "quiet_end_min"
+        private const val KEY_CLOSE_ON_COMPLETE = "close_on_complete"
 
         private val DOWNLOAD_PATHS = setOf("/Download", "/Download/Media", "/Download/APKs")
 

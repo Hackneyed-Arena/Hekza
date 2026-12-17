@@ -165,7 +165,7 @@ fun FilesScreen(
                     )
                 }
             },
-            navigationIcon = {
+            actions = {
                 // The lens hides while the search bar is open; the bar's own
                 // close button brings it back.
                 if (!searchExpanded) {
@@ -176,8 +176,6 @@ fun FilesScreen(
                         )
                     }
                 }
-            },
-            actions = {
                 Box {
                     IconButton(onClick = { menuExpanded = true }) {
                         Icon(Icons.Rounded.MoreVert, "More options")

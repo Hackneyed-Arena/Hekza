@@ -1,6 +1,7 @@
 package com.hackneyed.hekza.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -23,14 +24,17 @@ import com.hackneyed.hekza.browser.BrowserViewModel
 import com.hackneyed.hekza.browser.FullscreenState
 import com.hackneyed.hekza.browser.PopupWindowState
 import com.hackneyed.hekza.browser.SearchEngine
+import com.hackneyed.hekza.data.DownloadStatus
 import com.hackneyed.hekza.browser.SniffSource
 import com.hackneyed.hekza.browser.SniffedLink
 import com.hackneyed.hekza.downloader.DownloadFiles
+import com.hackneyed.hekza.downloader.TorrentSelection
 import com.hackneyed.hekza.ui.components.AboutDialog
 import com.hackneyed.hekza.ui.components.BrowserHistoryPill
 import com.hackneyed.hekza.ui.components.FloatingNavWithFab
 import com.hackneyed.hekza.ui.components.FullscreenWebContent
 import com.hackneyed.hekza.ui.components.PopupWebContent
+import com.hackneyed.hekza.ui.components.TorrentSelectionDialog
 import com.hackneyed.hekza.ui.screens.BrowserScreen
 import com.hackneyed.hekza.ui.screens.FilesScreen
 import com.hackneyed.hekza.ui.screens.SettingsScreen
@@ -52,6 +56,23 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
     val aggregateSpeed by viewModel.aggregateSpeed.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val probe by viewModel.probe.collectAsStateWithLifecycle()
+
+    val activity = LocalActivity.current
+    val queueBusy = downloads.any {
+        it.statusEnum == DownloadStatus.ACTIVE ||
+            it.statusEnum == DownloadStatus.QUEUED ||
+            it.statusEnum == DownloadStatus.PAUSED
+    }
+    var queueWasBusy by remember { mutableStateOf(false) }
+    // "Close when finished": once the queue drains after being busy, leave.
+    LaunchedEffect(queueBusy, settings.closeOnComplete) {
+        if (queueBusy) {
+            queueWasBusy = true
+        } else if (queueWasBusy && settings.closeOnComplete) {
+            queueWasBusy = false
+            activity?.finishAndRemoveTask()
+        }
+    }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.surface) { innerPadding ->
         Box(
@@ -127,6 +148,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     onAdBlockChange = viewModel::setAdBlock,
                     onProxyChange = viewModel::setProxy,
                     onQuietHoursChange = viewModel::setQuietHours,
+                    onCloseOnCompleteChange = viewModel::setCloseOnComplete,
                     onExportDownloads = { uri -> viewModel.exportDownloads(uri, csv = false) },
                     onImportDownloads = viewModel::importDownloads,
                     onAbout = { showAbout = true },
@@ -167,6 +189,14 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
         popupState.view?.let { view ->
             PopupWebContent(view = view, onClose = { popupState.close() })
         }
+    }
+
+    TorrentSelection.pending?.let { request ->
+        TorrentSelectionDialog(
+            request = request,
+            onDismiss = { TorrentSelection.resolve(null) },
+            onConfirm = { selected -> TorrentSelection.resolve(selected) },
+        )
     }
 
     if (showAddLink) {
