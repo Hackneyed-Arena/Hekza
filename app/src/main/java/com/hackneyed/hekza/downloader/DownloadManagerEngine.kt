@@ -29,6 +29,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -78,6 +79,10 @@ class DownloadManagerEngine(
 
     private val jobs = ConcurrentHashMap<Long, Job>()
 
+    /** Downloads waiting for a free slot, oldest first. Guarded by [queueLock]. */
+    private val pending = ArrayDeque<Long>()
+    private val queueLock = Any()
+
     private val speeds = MutableStateFlow<Map<Long, Long>>(emptyMap())
 
     private val speedLimiter = SpeedLimiter { settings.settings.value.speedLimitBytesPerSec }
@@ -96,6 +101,13 @@ class DownloadManagerEngine(
                         }
                     },
                 )
+        }
+        // Raising the limit in Settings should start waiting downloads.
+        scope.launch {
+            settings.settings
+                .map { it.maxConcurrent }
+                .distinctUntilChanged()
+                .collect { startNextPending() }
         }
     }
 
@@ -120,7 +132,10 @@ class DownloadManagerEngine(
     fun resumeInterrupted() {
         scope.launch {
             repository.getUnfinished()
-                .filter { it.statusEnum == DownloadStatus.ACTIVE }
+                .filter {
+                    it.statusEnum == DownloadStatus.ACTIVE ||
+                        it.statusEnum == DownloadStatus.QUEUED
+                }
                 .forEach { start(it.id) }
         }
     }
@@ -130,8 +145,22 @@ class DownloadManagerEngine(
         .stateIn(scope, SharingStarted.Eagerly, 0L)
 
     fun start(id: Long) {
-        if (jobs[id]?.isActive == true) return
+        val max = settings.settings.value.maxConcurrent.coerceAtLeast(1)
+        synchronized(queueLock) {
+            if (jobs[id]?.isActive == true || id in pending) return
+            if (jobs.size >= max) {
+                // No slot: park it until a running download finishes.
+                pending.addLast(id)
+                scope.launch {
+                    repository.setStatusIfRunning(id, DownloadStatus.QUEUED)
+                }
+                return
+            }
+        }
+        launchDownload(id)
+    }
 
+    private fun launchDownload(id: Long) {
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 runDownload(id)
@@ -141,19 +170,34 @@ class DownloadManagerEngine(
                 // The final status was already persisted by runDownload.
             } finally {
                 speeds.update { it - id }
-                jobs.remove(id)
-                if (jobs.isEmpty()) stopServiceWhenIdle()
+                val idle = synchronized(queueLock) {
+                    jobs.remove(id)
+                    jobs.isEmpty()
+                }
+                startNextPending()
+                if (idle) stopServiceWhenIdle()
             }
         }
 
-        if (jobs.putIfAbsent(id, job) != null) {
-            job.cancel()
-            return
+        synchronized(queueLock) {
+            if (jobs.putIfAbsent(id, job) != null) {
+                job.cancel()
+                return
+            }
         }
         // Start the service before the job so a job that finishes instantly
         // still stops it afterwards (start -> stop ordering is preserved).
         DownloadService.start(context)
         job.start()
+    }
+
+    /** Starts the oldest parked download if a slot is free. */
+    private fun startNextPending() {
+        val next = synchronized(queueLock) {
+            val max = settings.settings.value.maxConcurrent.coerceAtLeast(1)
+            if (jobs.size >= max) null else pending.removeFirstOrNull()
+        }
+        if (next != null) launchDownload(next)
     }
 
     /**
@@ -170,6 +214,7 @@ class DownloadManagerEngine(
     }
 
     fun pause(id: Long) {
+        synchronized(queueLock) { pending.remove(id) }
         val job = jobs[id]
         if (job != null) {
             job.cancel()
@@ -180,6 +225,7 @@ class DownloadManagerEngine(
     }
 
     fun pauseAll() {
+        synchronized(queueLock) { pending.clear() }
         jobs.keys.toList().forEach(::pause)
         scope.launch {
             repository.getRunning().forEach {

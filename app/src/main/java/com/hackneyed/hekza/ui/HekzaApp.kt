@@ -114,6 +114,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     settings = settings,
                     onFolderChange = { folder -> viewModel.setDefaultFolder(folder) },
                     onSegmentsChange = { segments -> viewModel.setSegments(segments) },
+                    onMaxConcurrentChange = { count -> viewModel.setMaxConcurrent(count) },
                     onWifiOnlyChange = { enabled -> viewModel.setWifiOnly(enabled) },
                     onSpeedLimitChange = { limit -> viewModel.setSpeedLimit(limit) },
                     onSearchEngineChange = { id -> viewModel.setSearchEngine(id) },

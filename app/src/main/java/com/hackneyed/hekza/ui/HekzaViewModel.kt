@@ -159,5 +159,7 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAdBlock(enabled: Boolean) = settingsStore.setAdBlock(enabled)
 
+    fun setMaxConcurrent(count: Int) = settingsStore.setMaxConcurrent(count)
+
     fun setDefaultFolder(folder: FolderRef) = settingsStore.setDefaultFolder(folder)
 }

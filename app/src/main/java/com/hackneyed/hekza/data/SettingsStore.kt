@@ -34,6 +34,7 @@ data class AppSettings(
     val speedLimitBytesPerSec: Long = 0L,
     val searchEngine: String = "google",
     val adBlock: Boolean = true,
+    val maxConcurrent: Int = 3,
 )
 
 class SettingsStore(context: Context) {
@@ -60,6 +61,7 @@ class SettingsStore(context: Context) {
             speedLimitBytesPerSec = prefs.getLong(KEY_SPEED_LIMIT, 0L).coerceAtLeast(0L),
             searchEngine = prefs.getString(KEY_SEARCH_ENGINE, "google") ?: "google",
             adBlock = prefs.getBoolean(KEY_AD_BLOCK, true),
+            maxConcurrent = prefs.getInt(KEY_MAX_CONCURRENT, 3).coerceIn(1, 10),
         )
     }
 
@@ -98,6 +100,12 @@ class SettingsStore(context: Context) {
         _settings.update { it.copy(adBlock = enabled) }
     }
 
+    fun setMaxConcurrent(count: Int) {
+        val clamped = count.coerceIn(1, 10)
+        prefs.edit().putInt(KEY_MAX_CONCURRENT, clamped).apply()
+        _settings.update { it.copy(maxConcurrent = clamped) }
+    }
+
     companion object {
         private const val KEY_FOLDER_URI = "default_folder_uri"
         private const val KEY_FOLDER_PATH = "default_folder_path"
@@ -106,6 +114,7 @@ class SettingsStore(context: Context) {
         private const val KEY_SPEED_LIMIT = "speed_limit"
         private const val KEY_SEARCH_ENGINE = "search_engine"
         private const val KEY_AD_BLOCK = "ad_block"
+        private const val KEY_MAX_CONCURRENT = "max_concurrent"
 
         private val DOWNLOAD_PATHS = setOf("/Download", "/Download/Media", "/Download/APKs")
 

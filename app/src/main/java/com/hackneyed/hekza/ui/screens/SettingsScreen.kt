@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
@@ -62,6 +63,7 @@ fun SettingsScreen(
     settings: AppSettings,
     onFolderChange: (FolderRef) -> Unit,
     onSegmentsChange: (Int) -> Unit,
+    onMaxConcurrentChange: (Int) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
     onSpeedLimitChange: (Long) -> Unit,
     onSearchEngineChange: (String) -> Unit,
@@ -72,6 +74,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     var folderMenu by remember { mutableStateOf(false) }
     var segmentsMenu by remember { mutableStateOf(false) }
+    var concurrentMenu by remember { mutableStateOf(false) }
     var speedMenu by remember { mutableStateOf(false) }
     var engineMenu by remember { mutableStateOf(false) }
 
@@ -196,6 +199,52 @@ fun SettingsScreen(
                                     onClick = {
                                         segmentsMenu = false
                                         onSegmentsChange(value)
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    Box {
+                        SettingRow(
+                            icon = Icons.Rounded.Download,
+                            title = "Simultaneous downloads",
+                            subtitle = "Files downloading at the same time",
+                            onClick = { concurrentMenu = true },
+                            trailing = {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                ) {
+                                    Text(
+                                        text = "${settings.maxConcurrent}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                            },
+                        )
+                        DropdownMenu(
+                            expanded = concurrentMenu,
+                            onDismissRequest = { concurrentMenu = false },
+                        ) {
+                            (1..5).forEach { value ->
+                                DropdownMenuItem(
+                                    text = { Text("$value at a time") },
+                                    leadingIcon = {
+                                        if (value == settings.maxConcurrent) {
+                                            Icon(Icons.Rounded.Check, null)
+                                        }
+                                    },
+                                    onClick = {
+                                        concurrentMenu = false
+                                        onMaxConcurrentChange(value)
                                     },
                                 )
                             }
