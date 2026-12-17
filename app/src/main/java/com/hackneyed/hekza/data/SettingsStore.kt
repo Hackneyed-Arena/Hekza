@@ -39,6 +39,9 @@ data class AppSettings(
     val proxyType: String = "system",
     val proxyHost: String = "",
     val proxyPort: Int = 8080,
+    val quietHours: Boolean = false,
+    val quietStart: Int = 23,
+    val quietEnd: Int = 7,
 )
 
 class SettingsStore(context: Context) {
@@ -70,6 +73,9 @@ class SettingsStore(context: Context) {
             proxyType = prefs.getString(KEY_PROXY_TYPE, "system") ?: "system",
             proxyHost = prefs.getString(KEY_PROXY_HOST, "").orEmpty(),
             proxyPort = prefs.getInt(KEY_PROXY_PORT, 8080),
+            quietHours = prefs.getBoolean(KEY_QUIET_HOURS, false),
+            quietStart = prefs.getInt(KEY_QUIET_START, 23).coerceIn(0, 23),
+            quietEnd = prefs.getInt(KEY_QUIET_END, 7).coerceIn(0, 23),
         )
     }
 
@@ -125,6 +131,21 @@ class SettingsStore(context: Context) {
         }
     }
 
+    fun setQuietHours(enabled: Boolean, start: Int, end: Int) {
+        prefs.edit()
+            .putBoolean(KEY_QUIET_HOURS, enabled)
+            .putInt(KEY_QUIET_START, start.coerceIn(0, 23))
+            .putInt(KEY_QUIET_END, end.coerceIn(0, 23))
+            .apply()
+        _settings.update {
+            it.copy(
+                quietHours = enabled,
+                quietStart = start.coerceIn(0, 23),
+                quietEnd = end.coerceIn(0, 23),
+            )
+        }
+    }
+
     fun setMaxConcurrent(count: Int) {
         val clamped = count.coerceIn(1, 10)
         prefs.edit().putInt(KEY_MAX_CONCURRENT, clamped).apply()
@@ -144,6 +165,9 @@ class SettingsStore(context: Context) {
         private const val KEY_PROXY_TYPE = "proxy_type"
         private const val KEY_PROXY_HOST = "proxy_host"
         private const val KEY_PROXY_PORT = "proxy_port"
+        private const val KEY_QUIET_HOURS = "quiet_hours"
+        private const val KEY_QUIET_START = "quiet_start"
+        private const val KEY_QUIET_END = "quiet_end"
 
         private val DOWNLOAD_PATHS = setOf("/Download", "/Download/Media", "/Download/APKs")
 

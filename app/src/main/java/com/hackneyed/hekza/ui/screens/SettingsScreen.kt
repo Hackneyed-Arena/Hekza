@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VpnKey
@@ -75,6 +76,7 @@ fun SettingsScreen(
     onWifiOnlyChange: (Boolean) -> Unit,
     onPauseOnLowBatteryChange: (Boolean) -> Unit,
     onProxyChange: (String, String, Int) -> Unit,
+    onQuietHoursChange: (Boolean, Int, Int) -> Unit,
     onSpeedLimitChange: (Long) -> Unit,
     onSearchEngineChange: (String) -> Unit,
     onAdBlockChange: (Boolean) -> Unit,
@@ -88,6 +90,8 @@ fun SettingsScreen(
     var segmentsMenu by remember { mutableStateOf(false) }
     var concurrentMenu by remember { mutableStateOf(false) }
     var showProxyDialog by remember { mutableStateOf(false) }
+    var quietStartMenu by remember { mutableStateOf(false) }
+    var quietEndMenu by remember { mutableStateOf(false) }
     var speedMenu by remember { mutableStateOf(false) }
     var engineMenu by remember { mutableStateOf(false) }
 
@@ -299,6 +303,106 @@ fun SettingsScreen(
                             )
                         },
                     )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    SettingRow(
+                        icon = Icons.Rounded.Schedule,
+                        title = "Download hours",
+                        subtitle = if (settings.quietHours) {
+                            "Only %02d:00 – %02d:00".format(
+                                settings.quietStart,
+                                settings.quietEnd,
+                            )
+                        } else {
+                            "Run any time"
+                        },
+                        onClick = {
+                            onQuietHoursChange(
+                                !settings.quietHours,
+                                settings.quietStart,
+                                settings.quietEnd,
+                            )
+                        },
+                        trailing = {
+                            Switch(
+                                checked = settings.quietHours,
+                                onCheckedChange = {
+                                    onQuietHoursChange(it, settings.quietStart, settings.quietEnd)
+                                },
+                            )
+                        },
+                    )
+
+                    if (settings.quietHours) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        )
+                        Box {
+                            SettingRow(
+                                icon = Icons.Rounded.Schedule,
+                                title = "Start time",
+                                subtitle = "Downloads resume at this hour",
+                                onClick = { quietStartMenu = true },
+                                trailing = { ValuePill("%02d:00".format(settings.quietStart)) },
+                            )
+                            DropdownMenu(
+                                expanded = quietStartMenu,
+                                onDismissRequest = { quietStartMenu = false },
+                            ) {
+                                (0..23).forEach { hour ->
+                                    DropdownMenuItem(
+                                        text = { Text("%02d:00".format(hour)) },
+                                        leadingIcon = {
+                                            if (hour == settings.quietStart) {
+                                                Icon(Icons.Rounded.Check, null)
+                                            }
+                                        },
+                                        onClick = {
+                                            quietStartMenu = false
+                                            onQuietHoursChange(true, hour, settings.quietEnd)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        )
+                        Box {
+                            SettingRow(
+                                icon = Icons.Rounded.Schedule,
+                                title = "End time",
+                                subtitle = "Downloads pause at this hour",
+                                onClick = { quietEndMenu = true },
+                                trailing = { ValuePill("%02d:00".format(settings.quietEnd)) },
+                            )
+                            DropdownMenu(
+                                expanded = quietEndMenu,
+                                onDismissRequest = { quietEndMenu = false },
+                            ) {
+                                (0..23).forEach { hour ->
+                                    DropdownMenuItem(
+                                        text = { Text("%02d:00".format(hour)) },
+                                        leadingIcon = {
+                                            if (hour == settings.quietEnd) {
+                                                Icon(Icons.Rounded.Check, null)
+                                            }
+                                        },
+                                        onClick = {
+                                            quietEndMenu = false
+                                            onQuietHoursChange(true, settings.quietStart, hour)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),

@@ -125,6 +125,9 @@ class DownloadManagerEngine(
     /** Downloads paused because of a low battery, waiting for a charger. */
     private val powerPaused = ConcurrentHashMap.newKeySet<Long>()
 
+    /** Downloads paused because they fell outside the scheduled hours. */
+    private val windowPaused = ConcurrentHashMap.newKeySet<Long>()
+
     private val speeds = MutableStateFlow<Map<Long, Long>>(emptyMap())
 
     private val speedLimiter = SpeedLimiter { settings.settings.value.speedLimitBytesPerSec }
@@ -165,6 +168,18 @@ class DownloadManagerEngine(
                 },
                 ContextCompat.RECEIVER_NOT_EXPORTED,
             )
+        }
+
+        // Re-evaluate the download window every minute while the process lives.
+        scope.launch {
+            while (true) {
+                delay(60_000)
+                if (isWithinDownloadWindow()) {
+                    resumeAfterWindow()
+                } else {
+                    pauseForWindow()
+                }
+            }
         }
 
         // Raising the limit in Settings should start waiting downloads.
@@ -418,11 +433,16 @@ class DownloadManagerEngine(
             return
         }
 
+        if (!isWithinDownloadWindow()) {
+            repository.setStatusIfRunning(id, DownloadStatus.PAUSED, WAITING_FOR_WINDOW)
+            return
+        }
+
         repository.activate(id)
 
         // Keep the local copy in sync with the database: later full-entity
-        // updates must not write the old QUEUED status back.
-        var download = initial.copy(status = DownloadStatus.ACTIVE.name)
+        // updates must not write the old status or error message back.
+        var download = initial.copy(status = DownloadStatus.ACTIVE.name, errorMessage = null)
         var completed = false
         var failed: Exception? = null
         var finalTotal = download.totalBytes
@@ -613,7 +633,11 @@ class DownloadManagerEngine(
                     else -> repository.setStatusIfRunning(
                         id,
                         DownloadStatus.PAUSED,
-                        if (powerPaused.remove(id)) WAITING_FOR_POWER else null,
+                        when {
+                            powerPaused.remove(id) -> WAITING_FOR_POWER
+                            windowPaused.remove(id) -> WAITING_FOR_WINDOW
+                            else -> null
+                        },
                     )
                 }
             }
@@ -924,6 +948,53 @@ class DownloadManagerEngine(
         }
     }
 
+    /** True when the current time is inside the configured download hours. */
+    private fun isWithinDownloadWindow(): Boolean {
+        val current = settings.settings.value
+        if (!current.quietHours) return true
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val start = current.quietStart.coerceIn(0, 23)
+        val end = current.quietEnd.coerceIn(0, 23)
+        if (start == end) return true
+        return if (start < end) hour in start until end else hour >= start || hour < end
+    }
+
+    private fun pauseForWindow() {
+        scope.launch {
+            val running = repository.getRunning()
+            windowPaused.addAll(running.map { it.id })
+            running.forEach { download ->
+                synchronized(queueLock) { pending.remove(download.id) }
+                val job = jobs[download.id]
+                if (job != null) {
+                    job.cancel()
+                } else {
+                    repository.setStatusIfRunning(
+                        download.id,
+                        DownloadStatus.PAUSED,
+                        WAITING_FOR_WINDOW,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun resumeAfterWindow() {
+        scope.launch {
+            repository.getUnfinished()
+                .filter {
+                    it.statusEnum == DownloadStatus.PAUSED &&
+                        it.errorMessage == WAITING_FOR_WINDOW
+                }
+                .forEach { start(it.id) }
+        }
+    }
+
+    /** Re-checks the window right after the schedule setting changes. */
+    fun retryAfterWindowSetting() {
+        if (isWithinDownloadWindow()) resumeAfterWindow() else pauseForWindow()
+    }
+
     private fun ensureFreeSpace(needed: Long) {
         if (needed <= 0L) return
         val dir = context.getExternalFilesDir(null) ?: context.filesDir
@@ -1005,5 +1076,6 @@ class DownloadManagerEngine(
         private const val SERVICE_STOP_GRACE_MS = 2_500L
         const val WAITING_FOR_WIFI = "Waiting for Wi-Fi"
         const val WAITING_FOR_POWER = "Waiting for charger"
+        const val WAITING_FOR_WINDOW = "Outside download hours"
     }
 }

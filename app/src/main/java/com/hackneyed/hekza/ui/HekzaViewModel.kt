@@ -373,6 +373,11 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
     fun setProxy(type: String, host: String, port: Int) =
         settingsStore.setProxy(type, host, port)
 
+    fun setQuietHours(enabled: Boolean, start: Int, end: Int) {
+        settingsStore.setQuietHours(enabled, start, end)
+        engine.retryAfterWindowSetting()
+    }
+
     fun setPauseOnLowBattery(enabled: Boolean) {
         settingsStore.setPauseOnLowBattery(enabled)
         if (!enabled) engine.retryAfterPowerSetting()

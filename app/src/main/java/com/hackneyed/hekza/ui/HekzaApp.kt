@@ -125,6 +125,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     onSearchEngineChange = { id -> viewModel.setSearchEngine(id) },
                     onAdBlockChange = viewModel::setAdBlock,
                     onProxyChange = viewModel::setProxy,
+                    onQuietHoursChange = viewModel::setQuietHours,
                     onExportDownloads = { uri -> viewModel.exportDownloads(uri, csv = false) },
                     onImportDownloads = viewModel::importDownloads,
                     onAbout = { showAbout = true },
