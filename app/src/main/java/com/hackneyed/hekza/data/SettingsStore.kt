@@ -44,6 +44,7 @@ data class AppSettings(
     val quietStart: Int = 23 * 60,
     val quietEnd: Int = 7 * 60,
     val closeOnComplete: Boolean = false,
+    val allFilesPromptShown: Boolean = false,
 )
 
 class SettingsStore(context: Context) {
@@ -86,6 +87,7 @@ class SettingsStore(context: Context) {
                 prefs.getInt(KEY_QUIET_END, 7) * 60,
             ).coerceIn(0, 1439),
             closeOnComplete = prefs.getBoolean(KEY_CLOSE_ON_COMPLETE, false),
+            allFilesPromptShown = prefs.getBoolean(KEY_ALL_FILES_PROMPT, false),
         )
     }
 
@@ -156,6 +158,12 @@ class SettingsStore(context: Context) {
         }
     }
 
+    /** The first-launch "All files access" dialog is only shown once. */
+    fun setAllFilesPromptShown() {
+        prefs.edit().putBoolean(KEY_ALL_FILES_PROMPT, true).apply()
+        _settings.update { it.copy(allFilesPromptShown = true) }
+    }
+
     fun setCloseOnComplete(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_CLOSE_ON_COMPLETE, enabled).apply()
         _settings.update { it.copy(closeOnComplete = enabled) }
@@ -186,6 +194,7 @@ class SettingsStore(context: Context) {
         private const val KEY_QUIET_START_MIN = "quiet_start_min"
         private const val KEY_QUIET_END_MIN = "quiet_end_min"
         private const val KEY_CLOSE_ON_COMPLETE = "close_on_complete"
+        private const val KEY_ALL_FILES_PROMPT = "all_files_prompt"
 
         private val DOWNLOAD_PATHS = setOf("/Download", "/Download/Media", "/Download/APKs")
 

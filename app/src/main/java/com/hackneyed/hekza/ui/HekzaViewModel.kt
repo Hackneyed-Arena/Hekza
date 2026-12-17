@@ -532,6 +532,8 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setCloseOnComplete(enabled: Boolean) = settingsStore.setCloseOnComplete(enabled)
 
+    fun dismissAllFilesPrompt() = settingsStore.setAllFilesPromptShown()
+
     fun setQuietHours(enabled: Boolean, start: Int, end: Int) {
         settingsStore.setQuietHours(enabled, start, end)
         engine.retryAfterWindowSetting()
