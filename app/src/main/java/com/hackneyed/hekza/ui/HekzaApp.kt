@@ -106,6 +106,8 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     onSettings = { tab = HekzaTab.SETTINGS },
                     onChecksum = viewModel::checksum,
                     onUpdateUrl = viewModel::updateUrl,
+                    onImportLinks = viewModel::importLinks,
+                    onGenerateSequence = viewModel::enqueueSequence,
                     onAbout = { showAbout = true },
                     modifier = Modifier.fillMaxSize(),
                 )

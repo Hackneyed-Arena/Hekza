@@ -127,6 +127,56 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
             }.getOrNull()
         }
 
+    /** Queues every http(s) URL found in a text file. */
+    fun importLinks(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val context = getApplication<Application>()
+            val lines = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()
+                    ?.use { it.readLines() }
+            }.getOrNull().orEmpty()
+            val urls = lines
+                .map { it.trim() }
+                .filter { it.startsWith("http://") || it.startsWith("https://") }
+            urls.forEach { enqueueUrl(it) }
+            withContext(Dispatchers.Main) {
+                Toast.makeText(context, "Queued ${urls.size}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /** Queues a numbered series: pattern must contain {n}, e.g. file_{n}.zip. */
+    fun enqueueSequence(pattern: String, from: Int, to: Int) {
+        if (!pattern.contains("{n}") || from > to) return
+        val width = maxOf(from.toString().length, to.toString().length)
+        viewModelScope.launch(Dispatchers.IO) {
+            (from..to).forEach { n ->
+                val number = n.toString().padStart(width, '0')
+                enqueueUrl(pattern.replace("{n}", number))
+            }
+        }
+    }
+
+    private suspend fun enqueueUrl(url: String) {
+        val folder = settings.value.defaultFolder
+        val sanitized = uniqueFileName(
+            base = DownloadFiles.sanitizeFileName(DownloadFiles.fileNameFromUrl(url)),
+            folderPath = folder.path,
+        )
+        val id = repository.insert(
+            DownloadEntity(
+                url = url,
+                fileName = sanitized,
+                mimeType = DownloadFiles.guessMimeType(sanitized),
+                folderUri = folder.uri,
+                folderPath = folder.path,
+                status = DownloadStatus.QUEUED.name,
+                segmentCount = settings.value.segments,
+            ),
+        )
+        engine.start(id)
+    }
+
     /** Replaces a dead link and resumes from the saved segment state. */
     fun updateUrl(download: DownloadEntity, newUrl: String) {
         val url = newUrl.trim()

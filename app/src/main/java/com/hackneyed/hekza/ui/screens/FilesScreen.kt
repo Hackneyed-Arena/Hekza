@@ -21,7 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
@@ -82,6 +84,8 @@ fun FilesScreen(
     onSettings: () -> Unit,
     onChecksum: suspend (DownloadEntity, String) -> String?,
     onUpdateUrl: (DownloadEntity, String) -> Unit,
+    onImportLinks: (android.net.Uri) -> Unit,
+    onGenerateSequence: (String, Int, Int) -> Unit,
     onAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -92,8 +96,14 @@ fun FilesScreen(
     var pendingDelete by remember { mutableStateOf<DownloadEntity?>(null) }
     var verifyDownload by remember { mutableStateOf<DownloadEntity?>(null) }
     var editLinkDownload by remember { mutableStateOf<DownloadEntity?>(null) }
+    var showSequence by remember { mutableStateOf(false) }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) onImportLinks(uri)
+    }
 
     val filtered = remember(downloads, query, filter) {
         downloads.filter { download ->
@@ -170,6 +180,24 @@ fun FilesScreen(
                             onClick = {
                                 menuExpanded = false
                                 if (hasActive) onPauseAll() else onResumeAll()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Import links") },
+                            leadingIcon = { Icon(Icons.Rounded.FileOpen, null) },
+                            onClick = {
+                                menuExpanded = false
+                                importLauncher.launch(
+                                    arrayOf("text/*", "text/plain", "application/octet-stream"),
+                                )
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Generate sequence") },
+                            leadingIcon = { Icon(Icons.Rounded.Tag, null) },
+                            onClick = {
+                                menuExpanded = false
+                                showSequence = true
                             },
                         )
                         DropdownMenuItem(
@@ -307,6 +335,16 @@ fun FilesScreen(
         }
     }
 
+    if (showSequence) {
+        SequenceDialog(
+            onDismiss = { showSequence = false },
+            onConfirm = { pattern, from, to ->
+                onGenerateSequence(pattern, from, to)
+                showSequence = false
+            },
+        )
+    }
+
     verifyDownload?.let { download ->
         ChecksumDialog(
             download = download,
@@ -340,6 +378,68 @@ fun FilesScreen(
             },
         )
     }
+}
+
+@Composable
+private fun SequenceDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String, Int, Int) -> Unit,
+) {
+    var pattern by remember { mutableStateOf("https://example.com/file_{n}.zip") }
+    var from by remember { mutableStateOf("1") }
+    var to by remember { mutableStateOf("50") }
+    val first = from.toIntOrNull()
+    val last = to.toIntOrNull()
+    val count = if (first != null && last != null && last >= first) last - first + 1 else 0
+    val valid = pattern.contains("{n}") && count in 1..500
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Generate sequence") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = pattern,
+                    onValueChange = { pattern = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("URL pattern ({n} is the number)") },
+                    singleLine = true,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = from,
+                        onValueChange = { from = it.filter(Char::isDigit) },
+                        modifier = Modifier.weight(1f),
+                        label = { Text("From") },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = to,
+                        onValueChange = { to = it.filter(Char::isDigit) },
+                        modifier = Modifier.weight(1f),
+                        label = { Text("To") },
+                        singleLine = true,
+                    )
+                }
+                Text(
+                    text = if (valid) "$count links will be queued" else "Enter a pattern with {n}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(pattern, first ?: 0, last ?: 0) },
+                enabled = valid,
+            ) {
+                Text("Generate")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable
