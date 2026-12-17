@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.hackneyed.hekza.data.DownloadStatus
 import com.hackneyed.hekza.di.ServiceLocator
@@ -23,6 +24,7 @@ class DownloadService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var notifier: DownloadNotifier
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -40,6 +42,7 @@ class DownloadService : Service() {
                         it.statusEnum == DownloadStatus.ACTIVE ||
                             it.statusEnum == DownloadStatus.QUEUED
                     }
+                    updateWakeLock(running.isNotEmpty())
                     notifier.update(running, speed)
                 }
         }
@@ -58,7 +61,25 @@ class DownloadService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /** A partial wake lock keeps the CPU (and sockets) alive with the screen off. */
+    private fun updateWakeLock(needed: Boolean) {
+        if (needed) {
+            if (wakeLock?.isHeld != true) {
+                wakeLock = getSystemService(PowerManager::class.java)
+                    ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Hekza:downloads")
+                    ?.apply {
+                        setReferenceCounted(false)
+                        acquire()
+                    }
+            }
+        } else {
+            wakeLock?.let { if (it.isHeld) it.release() }
+            wakeLock = null
+        }
+    }
+
     override fun onDestroy() {
+        updateWakeLock(false)
         scope.cancel()
         super.onDestroy()
     }
