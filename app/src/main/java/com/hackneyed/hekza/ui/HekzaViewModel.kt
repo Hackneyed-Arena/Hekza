@@ -498,10 +498,10 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
             engine.pause(download.id)
         }
         val context = getApplication<Application>()
-        if (deleteFile) {
+        // Finished files are kept unless asked; a partial file is always
+        // discarded so it can't silently eat storage.
+        if (deleteFile || download.statusEnum != DownloadStatus.COMPLETED) {
             DownloadFiles.deleteTarget(context, download.targetUri)
-        } else if (download.statusEnum != DownloadStatus.COMPLETED) {
-            DownloadFiles.discard(context, download.targetUri)
         }
         if (download.url.startsWith(DownloadFiles.BLOB_CACHE_PREFIX)) {
             runCatching {

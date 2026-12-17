@@ -434,7 +434,7 @@ fun FilesScreen(
                     if (hasCompleted) {
                         "Finished files can be kept on disk or deleted too."
                     } else {
-                        "Unfinished downloads will be stopped and removed."
+                        "Unfinished downloads will be stopped and their partial files deleted."
                     },
                 )
             },
@@ -818,7 +818,7 @@ private fun DeleteDownloadDialog(
                 if (completed) {
                     "The downloaded file will stay in ${download.folderPath} unless you delete it."
                 } else {
-                    "The download will be stopped and removed from the list."
+                    "The download will be stopped, its partial file deleted and removed from the list."
                 },
             )
         },
