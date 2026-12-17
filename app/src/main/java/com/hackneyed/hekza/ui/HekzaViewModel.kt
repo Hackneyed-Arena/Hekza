@@ -225,6 +225,30 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
             }.getOrNull()
         }
 
+    /** Queues a magnet link or a .torrent URL. */
+    fun enqueueTorrent(url: String) {
+        viewModelScope.launch {
+            val name = if (url.startsWith("magnet:")) {
+                Regex("[&?]dn=([^&]+)").find(url)?.groupValues?.get(1)
+                    ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() }
+            } else {
+                null
+            }
+            val id = repository.insert(
+                DownloadEntity(
+                    url = url,
+                    fileName = DownloadFiles.sanitizeFileName(name ?: "torrent"),
+                    mimeType = "application/x-bittorrent",
+                    folderUri = null,
+                    folderPath = "/Download/Torrents",
+                    status = DownloadStatus.QUEUED.name,
+                    segmentCount = 1,
+                ),
+            )
+            engine.start(id)
+        }
+    }
+
     /** Queues every http(s) URL found in a text file. */
     fun importLinks(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {

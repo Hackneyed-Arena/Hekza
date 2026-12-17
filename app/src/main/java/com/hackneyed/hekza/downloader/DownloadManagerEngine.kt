@@ -134,6 +134,8 @@ class DownloadManagerEngine(
 
     private val assembler = StreamAssembler(client, repository, speeds, context.cacheDir, speedLimiter)
 
+    private val torrents = TorrentDownloader(context)
+
     init {
         runCatching {
             context.getSystemService(ConnectivityManager::class.java)
@@ -449,6 +451,32 @@ class DownloadManagerEngine(
         var targetUri: String? = download.targetUri
 
         try {
+            if (torrents.isTorrentUrl(download.url)) {
+                // Torrents need a real filesystem path, so they go to the
+                // app's external files directory.
+                val saveDir = File(
+                    context.getExternalFilesDir(null) ?: context.filesDir,
+                    "Download/Torrents",
+                )
+                if (download.folderPath != saveDir.absolutePath) {
+                    download = download.copy(folderPath = saveDir.absolutePath)
+                    repository.update(download)
+                }
+                val result = torrents.download(download.url, saveDir) { done, total, speed, name ->
+                    repository.updateProgress(id, done, total, speed, "")
+                    if (name != null && download.fileName != name) {
+                        download = download.copy(
+                            fileName = DownloadFiles.sanitizeFileName(name),
+                        )
+                        repository.update(download)
+                    }
+                }
+                finalTotal = result.totalBytes
+                targetUri = result.targetPath
+                completed = true
+                return
+            }
+
             // Blob content lives in the app cache, captured from the page.
             val blobFile = blobCacheFile(download.url)
             if (download.url.startsWith(DownloadFiles.BLOB_CACHE_PREFIX) && blobFile == null) {

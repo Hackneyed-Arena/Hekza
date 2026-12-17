@@ -174,14 +174,20 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
             onDismiss = { showAddLink = false },
             onConfirm = { url ->
                 showAddLink = false
-                val name = DownloadFiles.fileNameFromUrl(url)
-                viewModel.clearProbe()
-                confirmLink = SniffedLink(
-                    url = url,
-                    fileName = name,
-                    mimeType = DownloadFiles.guessMimeType(name),
-                    source = SniffSource.USER,
-                )
+                if (url.startsWith("magnet:?") ||
+                    url.substringBefore('?').endsWith(".torrent")
+                ) {
+                    viewModel.enqueueTorrent(url)
+                } else {
+                    val name = DownloadFiles.fileNameFromUrl(url)
+                    viewModel.clearProbe()
+                    confirmLink = SniffedLink(
+                        url = url,
+                        fileName = name,
+                        mimeType = DownloadFiles.guessMimeType(name),
+                        source = SniffSource.USER,
+                    )
+                }
             },
         )
     }
