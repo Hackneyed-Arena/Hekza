@@ -42,6 +42,25 @@ class DownloadFilesTest {
     }
 
     @Test
+    fun rootUrlFallsBackToTheHost() {
+        assertEquals("example.com", DownloadFiles.fileNameFromUrl("https://example.com/"))
+    }
+
+    @Test
+    fun decodesEncodedFileNames() {
+        assertEquals("a b.zip", DownloadFiles.fileNameFromUrl("https://example.com/a%20b.zip?x=1"))
+    }
+
+    @Test
+    fun parsesUnquotedContentDisposition() {
+        assertEquals(
+            "plain.zip",
+            DownloadFiles.parseContentDisposition("attachment; filename=plain.zip"),
+        )
+        assertEquals(null, DownloadFiles.parseContentDisposition(null))
+    }
+
+    @Test
     fun reservesUniqueFileNames() {
         val first = DownloadFiles.reserveUniqueFile(temp.root, "movie.mp4")
         assertEquals("movie.mp4", first.name)

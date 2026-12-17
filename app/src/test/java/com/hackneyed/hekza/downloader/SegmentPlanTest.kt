@@ -67,6 +67,19 @@ class SegmentPlanTest {
     }
 
     @Test
+    fun singleSegmentCoversTheWholeFile() {
+        val plan = SegmentPlan.create(10L, 1)
+        assertEquals(1, plan.segments.size)
+        assertEquals(0L, plan.segments.single().start)
+        assertEquals(9L, plan.segments.single().end)
+    }
+
+    @Test
+    fun segmentCountIsCapped() {
+        assertEquals(32, SegmentPlan.create(1_000L, 100).segments.size)
+    }
+
+    @Test
     fun restoreRejectsCorruptOrFreshState() {
         val plan = SegmentPlan.create(1_000L, 4)
 

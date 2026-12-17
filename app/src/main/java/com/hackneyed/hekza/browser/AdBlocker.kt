@@ -35,15 +35,23 @@ object AdBlocker {
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
         val scheme = uri.scheme ?: return false
         if (scheme != "http" && scheme != "https") return false
-        val host = uri.host?.lowercase() ?: return false
-        val list = hosts(context)
-        var candidate = host
-        while (true) {
+        val host = uri.host ?: return false
+        return matchesHost(host, hosts(context))
+    }
+
+    /**
+     * A host is blocked when it, or any parent domain of it, is on the list.
+     * Kept separate from [isBlockedHost] so it can be unit tested.
+     */
+    internal fun matchesHost(host: String, list: Set<String>): Boolean {
+        var candidate = host.lowercase().trimEnd('.')
+        while (candidate.isNotEmpty()) {
             if (candidate in list) return true
             val dot = candidate.indexOf('.')
             if (dot < 0) return false
             candidate = candidate.substring(dot + 1)
         }
+        return false
     }
 
     /** An empty 204 response used to drop a blocked request. */
