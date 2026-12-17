@@ -4,8 +4,6 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
-import com.hackneyed.hekza.data.DownloadEntity
-import com.hackneyed.hekza.data.DownloadStatus
 import com.hackneyed.hekza.data.FolderRef
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -155,60 +153,6 @@ class TorrentDownloader(private val context: Context) {
             else -> return null
         }
         return File(root, relative)
-    }
-
-    /**
-     * Copies the finished files into the configured download folder (system
-     * Downloads, a SAF tree or app storage) and removes the torrent copies.
-     * Returns the destination of the largest file.
-     */
-    fun copyToFolder(saveDir: File, folder: FolderRef): String? {
-        val files = saveDir.walkTopDown()
-            .filter { it.isFile }
-            .sortedByDescending { it.length() }
-            .toList()
-        var mainTarget: String? = null
-        files.forEach { source ->
-            val relative = source.relativeTo(saveDir)
-            val parent = relative.parentFile?.path?.replace(File.separatorChar, '/').orEmpty()
-            val targetFolder = if (folder.isMediaStore && parent.isNotBlank()) {
-                folder.path.trimEnd('/') + "/" + parent
-            } else {
-                folder.path
-            }
-            val entity = DownloadEntity(
-                url = "torrent://${relative.name}",
-                fileName = DownloadFiles.sanitizeFileName(relative.name),
-                mimeType = DownloadFiles.guessMimeType(relative.name),
-                folderUri = folder.uri,
-                folderPath = targetFolder,
-                totalBytes = source.length(),
-                status = DownloadStatus.ACTIVE.name,
-            )
-            val copied = runCatching {
-                val destination = DownloadFiles.open(context, entity)
-                destination.target.use { target ->
-                    source.inputStream().use { input ->
-                        val buffer = ByteArray(64 * 1024)
-                        var offset = 0L
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            target.writeAt(offset, buffer, read)
-                            offset += read
-                        }
-                    }
-                    target.flush()
-                }
-                DownloadFiles.publish(context, destination.targetUri)
-                destination.targetUri
-            }.getOrNull()
-            if (copied != null) {
-                if (mainTarget == null) mainTarget = copied
-                source.delete()
-            }
-        }
-        return mainTarget
     }
 
     companion object {

@@ -456,11 +456,11 @@ class DownloadManagerEngine(
                 // folder directly when possible, otherwise stage in app
                 // storage and copy the finished files over.
                 val folder = settings.settings.value.defaultFolder
-                val directDir = torrents.directSaveDir(folder)
-                val saveDir = directDir ?: File(
-                    context.getExternalFilesDir(null) ?: context.filesDir,
-                    "Download/Torrents",
-                )
+                val saveDir = torrents.directSaveDir(folder)
+                    ?: throw IOException(
+                        "Torrents can't save to ${folder.path}. " +
+                            "Enable All files access in Settings.",
+                    )
                 if (download.folderPath != saveDir.absolutePath) {
                     download = download.copy(folderPath = saveDir.absolutePath)
                     repository.update(download)
@@ -476,29 +476,13 @@ class DownloadManagerEngine(
                     }
                 }
                 finalTotal = result.totalBytes
-                if (directDir != null) {
-                    // Already in the user's folder - nothing to move.
-                    targetUri = result.targetPath
-                    if (targetUri != null) {
-                        download = download.copy(
-                            targetUri = targetUri,
-                            mimeType = DownloadFiles.guessMimeType(download.fileName),
-                        )
-                        repository.update(download)
-                    }
-                } else {
-                    // Move the finished files to the user's chosen folder.
-                    val copied = torrents.copyToFolder(saveDir, folder)
-                    targetUri = copied ?: result.targetPath
-                    if (copied != null) {
-                        // Persist where the finished file now lives so Open works.
-                        download = download.copy(
-                            folderPath = folder.path,
-                            targetUri = copied,
-                            mimeType = DownloadFiles.guessMimeType(download.fileName),
-                        )
-                        repository.update(download)
-                    }
+                targetUri = result.targetPath
+                if (targetUri != null) {
+                    download = download.copy(
+                        targetUri = targetUri,
+                        mimeType = DownloadFiles.guessMimeType(download.fileName),
+                    )
+                    repository.update(download)
                 }
                 completed = true
                 return

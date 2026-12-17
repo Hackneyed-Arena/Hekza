@@ -129,6 +129,22 @@ fun SettingsScreen(
         if (uri != null) onImportDownloads(uri)
     }
 
+    val openAllFilesAccess: () -> Unit = {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+            Uri.parse("package:${context.packageName}"),
+        )
+        runCatching { context.startActivity(intent) }
+            .onFailure {
+                runCatching {
+                    context.startActivity(
+                        Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                    )
+                }
+            }
+    }
+    var showFolderAccessHint by remember { mutableStateOf(false) }
+
     val folderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -146,6 +162,7 @@ fun SettingsScreen(
                     path = name?.let { "/$it" } ?: "/Selected folder",
                 ),
             )
+            if (!allFilesAccess) showFolderAccessHint = true
         }
     }
 
@@ -200,6 +217,11 @@ fun SettingsScreen(
                                     onClick = {
                                         folderMenu = false
                                         onFolderChange(preset)
+                                        if ((preset.isMediaStore || preset.isTree) &&
+                                            !allFilesAccess
+                                        ) {
+                                            showFolderAccessHint = true
+                                        }
                                     },
                                 )
                             }
@@ -228,22 +250,7 @@ fun SettingsScreen(
                         } else {
                             "Let torrents save straight into Downloads"
                         },
-                        onClick = {
-                            val intent = Intent(
-                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                Uri.parse("package:${context.packageName}"),
-                            )
-                            runCatching { context.startActivity(intent) }
-                                .onFailure {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(
-                                                Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION,
-                                            ),
-                                        )
-                                    }
-                                }
-                        },
+                        onClick = openAllFilesAccess,
                         trailing = {
                             ValuePill(if (allFilesAccess) "Allowed" else "Off")
                         },
@@ -644,6 +651,35 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
+
+            if (showFolderAccessHint) {
+                AlertDialog(
+                    onDismissRequest = { showFolderAccessHint = false },
+                    title = { Text("Torrents need All files access") },
+                    text = {
+                        Text(
+                            "This folder is outside app storage. Enable All files " +
+                                "access so torrents can save there directly - otherwise " +
+                                "torrent downloads can't use this folder.",
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showFolderAccessHint = false
+                                openAllFilesAccess()
+                            },
+                        ) {
+                            Text("Open settings")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showFolderAccessHint = false }) {
+                            Text("Keep folder")
+                        }
+                    },
+                )
+            }
 
             timeDialog?.let { (isStart, minutes) ->
                 TimeDialog(
