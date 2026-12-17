@@ -42,12 +42,24 @@ import com.hackneyed.hekza.ui.sheets.AddLinkSheet
 import com.hackneyed.hekza.ui.sheets.DownloadConfirmSheet
 
 @Composable
-fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
+fun HekzaApp(
+    viewModel: HekzaViewModel = viewModel(),
+    incomingTorrent: android.net.Uri? = null,
+    onIncomingTorrentHandled: () -> Unit = {},
+) {
     var tab by rememberSaveable { mutableStateOf(HekzaTab.FILES) }
     var navExpanded by rememberSaveable { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showAddLink by remember { mutableStateOf(false) }
     var confirmLink by remember { mutableStateOf<SniffedLink?>(null) }
+
+    // A .torrent opened from another app lands in the Files list.
+    LaunchedEffect(incomingTorrent) {
+        val uri = incomingTorrent ?: return@LaunchedEffect
+        tab = HekzaTab.FILES
+        viewModel.enqueueTorrentFile(uri)
+        onIncomingTorrentHandled()
+    }
     val fullscreen = remember { FullscreenState() }
     val popupState = remember { PopupWindowState() }
     val browserSession: BrowserViewModel = viewModel()
@@ -128,6 +140,7 @@ fun HekzaApp(viewModel: HekzaViewModel = viewModel()) {
                     onChecksum = viewModel::checksum,
                     onUpdateUrl = viewModel::updateUrl,
                     onImportLinks = viewModel::importLinks,
+                    onImportTorrent = viewModel::enqueueTorrentFile,
                     onGenerateSequence = viewModel::enqueueSequence,
                     onInspect = viewModel::inspect,
                     onAbout = { showAbout = true },

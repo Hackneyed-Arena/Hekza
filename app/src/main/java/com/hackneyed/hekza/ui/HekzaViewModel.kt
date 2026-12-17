@@ -2,6 +2,7 @@ package com.hackneyed.hekza.ui
 
 import android.app.Application
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -15,6 +16,7 @@ import com.hackneyed.hekza.di.ServiceLocator
 import com.hackneyed.hekza.downloader.DownloadFiles
 import com.hackneyed.hekza.downloader.DownloadOpener
 import com.hackneyed.hekza.downloader.ProbeResult
+import com.hackneyed.hekza.downloader.TorrentDownloader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
@@ -234,19 +236,52 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 null
             }
-            val id = repository.insert(
-                DownloadEntity(
-                    url = url,
-                    fileName = DownloadFiles.sanitizeFileName(name ?: "torrent"),
-                    mimeType = "application/x-bittorrent",
-                    folderUri = null,
-                    folderPath = "/Download/Torrents",
-                    status = DownloadStatus.QUEUED.name,
-                    segmentCount = 1,
-                ),
-            )
-            engine.start(id)
+            startTorrent(url, name)
         }
+    }
+
+    /** Copies a .torrent document into app storage and queues it. */
+    fun enqueueTorrentFile(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val context = getApplication<Application>()
+            val displayName = runCatching {
+                context.contentResolver
+                    .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }
+            }.getOrNull() ?: "imported.torrent"
+            val dir = File(context.filesDir, "torrents").apply { mkdirs() }
+            val target = File(
+                dir,
+                "${System.currentTimeMillis()}-${DownloadFiles.sanitizeFileName(displayName)}",
+            )
+            val saved = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+            if (saved.isFailure || !target.exists()) return@launch
+            startTorrent(
+                TorrentDownloader.TORRENT_FILE_PREFIX + target.absolutePath,
+                displayName.removeSuffix(".torrent"),
+            )
+        }
+    }
+
+    private suspend fun startTorrent(url: String, name: String?) {
+        val id = repository.insert(
+            DownloadEntity(
+                url = url,
+                fileName = DownloadFiles.sanitizeFileName(name ?: "torrent"),
+                mimeType = "application/x-bittorrent",
+                folderUri = null,
+                folderPath = "/Download/Torrents",
+                status = DownloadStatus.QUEUED.name,
+                segmentCount = 1,
+            ),
+        )
+        engine.start(id)
     }
 
     /** Queues every http(s) URL found in a text file. */

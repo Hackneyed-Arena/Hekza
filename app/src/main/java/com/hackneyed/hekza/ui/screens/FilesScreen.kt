@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Tag
@@ -45,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.AlertDialog
@@ -92,6 +95,7 @@ fun FilesScreen(
     onChecksum: suspend (DownloadEntity, String) -> String?,
     onUpdateUrl: (DownloadEntity, String) -> Unit,
     onImportLinks: (android.net.Uri) -> Unit,
+    onImportTorrent: (android.net.Uri) -> Unit,
     onGenerateSequence: (String, Int, Int) -> Unit,
     onInspect: suspend (DownloadEntity) -> FileInspection?,
     onAbout: () -> Unit,
@@ -105,6 +109,8 @@ fun FilesScreen(
     var verifyDownload by remember { mutableStateOf<DownloadEntity?>(null) }
     var editLinkDownload by remember { mutableStateOf<DownloadEntity?>(null) }
     var showSequence by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+    var showDeleteSelected by remember { mutableStateOf(false) }
     var inspectDownload by remember { mutableStateOf<DownloadEntity?>(null) }
     var inspection by remember { mutableStateOf<FileInspection?>(null) }
     var inspecting by remember { mutableStateOf(false) }
@@ -121,6 +127,11 @@ fun FilesScreen(
         contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) onImportLinks(uri)
+    }
+    val torrentLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) onImportTorrent(uri)
     }
 
     val filtered = remember(downloads, query, filter) {
@@ -148,6 +159,24 @@ fun FilesScreen(
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
     ) {
+        if (selectedIds.isNotEmpty()) {
+            TopAppBar(
+                title = { Text("${selectedIds.size} selected") },
+                navigationIcon = {
+                    IconButton(onClick = { selectedIds = emptySet() }) {
+                        Icon(Icons.Rounded.Close, "Clear selection")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showDeleteSelected = true }) {
+                        Icon(Icons.Rounded.Delete, "Delete")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+            )
+        } else {
         LargeTopAppBar(
             title = {
                 Row(
@@ -209,6 +238,16 @@ fun FilesScreen(
                             },
                         )
                         DropdownMenuItem(
+                            text = { Text("Import torrent") },
+                            leadingIcon = { Icon(Icons.Rounded.Download, null) },
+                            onClick = {
+                                menuExpanded = false
+                                torrentLauncher.launch(
+                                    arrayOf("application/x-bittorrent", "application/octet-stream"),
+                                )
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Generate sequence") },
                             leadingIcon = { Icon(Icons.Rounded.Tag, null) },
                             onClick = {
@@ -240,8 +279,9 @@ fun FilesScreen(
                 containerColor = MaterialTheme.colorScheme.surface,
             ),
         )
+        }
 
-        AnimatedVisibility(visible = searchExpanded) {
+        AnimatedVisibility(visible = searchExpanded && selectedIds.isEmpty()) {
             TextField(
                 value = query,
                 onValueChange = { query = it },
@@ -346,10 +386,65 @@ fun FilesScreen(
                         onInspect = { inspectDownload = download; inspection = null },
                         onEditLink = { editLinkDownload = download },
                         onDeleteRequest = { pendingDelete = download },
+                        selected = download.id in selectedIds,
+                        selectionMode = selectedIds.isNotEmpty(),
+                        onSelectToggle = {
+                            selectedIds = if (download.id in selectedIds) {
+                                selectedIds - download.id
+                            } else {
+                                selectedIds + download.id
+                            }
+                        },
+                        onLongPress = { selectedIds = selectedIds + download.id },
                     )
                 }
             }
         }
+    }
+
+    if (showDeleteSelected) {
+        val items = downloads.filter { it.id in selectedIds }
+        val hasCompleted = items.any { it.statusEnum == DownloadStatus.COMPLETED }
+        AlertDialog(
+            onDismissRequest = { showDeleteSelected = false },
+            title = { Text("Remove ${items.size} downloads?") },
+            text = {
+                Text(
+                    if (hasCompleted) {
+                        "Finished files can be kept on disk or deleted too."
+                    } else {
+                        "Unfinished downloads will be stopped and removed."
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        items.forEach { onDelete(it, false) }
+                        selectedIds = emptySet()
+                        showDeleteSelected = false
+                    },
+                ) {
+                    Text("Keep files")
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { showDeleteSelected = false }) { Text("Cancel") }
+                    if (hasCompleted) {
+                        TextButton(
+                            onClick = {
+                                items.forEach { onDelete(it, true) }
+                                selectedIds = emptySet()
+                                showDeleteSelected = false
+                            },
+                        ) {
+                            Text("Delete files", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            },
+        )
     }
 
     inspectDownload?.let { download ->

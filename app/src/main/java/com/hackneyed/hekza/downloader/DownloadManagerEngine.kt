@@ -466,6 +466,7 @@ class DownloadManagerEngine(
                     repository.update(download)
                 }
                 val result = torrents.download(download.url, saveDir) { done, total, speed, name ->
+                    speeds.update { it + (id to speed) }
                     repository.updateProgress(id, done, total, speed, "")
                     if (name != null && download.fileName != name) {
                         download = download.copy(
@@ -479,7 +480,10 @@ class DownloadManagerEngine(
                     // Already in the user's folder - nothing to move.
                     targetUri = result.targetPath
                     if (targetUri != null) {
-                        download = download.copy(targetUri = targetUri)
+                        download = download.copy(
+                            targetUri = targetUri,
+                            mimeType = DownloadFiles.guessMimeType(download.fileName),
+                        )
                         repository.update(download)
                     }
                 } else {
@@ -491,6 +495,7 @@ class DownloadManagerEngine(
                         download = download.copy(
                             folderPath = folder.path,
                             targetUri = copied,
+                            mimeType = DownloadFiles.guessMimeType(download.fileName),
                         )
                         repository.update(download)
                     }

@@ -2,6 +2,7 @@ package com.hackneyed.hekza.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +25,9 @@ import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -62,6 +65,10 @@ fun DownloadRow(
     onEditLink: () -> Unit,
     onDeleteRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    selectionMode: Boolean = false,
+    onSelectToggle: () -> Unit = {},
+    onLongPress: () -> Unit = {},
 ) {
     // The dismiss state outlives status changes (queued -> active -> done), so
     // the callback must read the latest row instead of the first one captured.
@@ -99,6 +106,7 @@ fun DownloadRow(
                 }
             },
         enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = !selectionMode,
         onDismiss = { value ->
             val deliberate = rowWidth > 0 && dragDistance >= rowWidth * SWIPE_THRESHOLD
             if (value == SwipeToDismissBoxValue.EndToStart && deliberate) {
@@ -143,6 +151,10 @@ fun DownloadRow(
             onVerify = onVerify,
             onInspect = onInspect,
             onEditLink = onEditLink,
+            selected = selected,
+            selectionMode = selectionMode,
+            onSelectToggle = onSelectToggle,
+            onLongPress = onLongPress,
         )
     }
 }
@@ -155,6 +167,10 @@ private fun DownloadRowContent(
     onVerify: () -> Unit,
     onInspect: () -> Unit,
     onEditLink: () -> Unit,
+    selected: Boolean,
+    selectionMode: Boolean,
+    onSelectToggle: () -> Unit,
+    onLongPress: () -> Unit,
 ) {
     val visual = fileVisualFor(download.fileName, download.mimeType)
     val status = download.statusEnum
@@ -162,14 +178,32 @@ private fun DownloadRowContent(
     val completed = status == DownloadStatus.COMPLETED
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(selectionMode) {
+                detectTapGestures(
+                    onLongPress = { onLongPress() },
+                    onTap = { if (selectionMode) onSelectToggle() },
+                )
+            },
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selectionMode) {
+                    Checkbox(
+                        checked = selected,
+                        onCheckedChange = null,
+                        modifier = Modifier.padding(end = 2.dp),
+                    )
+                }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = if (active) {
@@ -209,7 +243,9 @@ private fun DownloadRowContent(
                     )
                 }
 
-                if (completed) {
+                if (selectionMode) {
+                    // Row actions belong to normal mode; the row itself toggles.
+                } else if (completed) {
                     Row {
                         IconButton(onClick = onInspect) {
                             Icon(

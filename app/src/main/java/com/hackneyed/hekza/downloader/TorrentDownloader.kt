@@ -39,7 +39,9 @@ class TorrentDownloader(private val context: Context) {
     }
 
     fun isTorrentUrl(url: String): Boolean =
-        url.startsWith("magnet:?") || url.substringBefore('?').endsWith(".torrent")
+        url.startsWith("magnet:?") ||
+            url.startsWith(TORRENT_FILE_PREFIX) ||
+            url.substringBefore('?').endsWith(".torrent")
 
     suspend fun download(
         url: String,
@@ -52,7 +54,11 @@ class TorrentDownloader(private val context: Context) {
             session.download(url, saveDir, torrent_flags_t())
             awaitHandle(hash)
         } else {
-            val data = URL(url).openStream().use { it.readBytes() }
+            val data = if (url.startsWith(TORRENT_FILE_PREFIX)) {
+                File(url.removePrefix(TORRENT_FILE_PREFIX)).readBytes()
+            } else {
+                URL(url).openStream().use { it.readBytes() }
+            }
             val info = TorrentInfo(data)
             session.download(info, saveDir)
             awaitHandle(info.infoHash())
@@ -203,6 +209,11 @@ class TorrentDownloader(private val context: Context) {
             }
         }
         return mainTarget
+    }
+
+    companion object {
+        /** Marks a URL that is a locally stored .torrent file. */
+        const val TORRENT_FILE_PREFIX = "torrent-file://"
     }
 
     private suspend fun awaitHandle(hash: org.libtorrent4j.Sha1Hash): TorrentHandle? {
