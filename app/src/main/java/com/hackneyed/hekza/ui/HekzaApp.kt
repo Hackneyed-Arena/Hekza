@@ -101,7 +101,7 @@ fun HekzaApp(
                 Text(
                     "Hekza can save torrents directly into Downloads (or any folder " +
                         "you pick) if you allow access to manage all files. Without it, " +
-                        "torrents are saved to app storage first and copied afterwards.",
+                        "torrents can only save inside app storage.",
                 )
             },
             confirmButton = {
