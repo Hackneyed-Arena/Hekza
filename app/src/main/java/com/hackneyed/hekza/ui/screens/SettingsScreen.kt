@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
@@ -38,7 +39,11 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -103,6 +108,7 @@ fun SettingsScreen(
     var segmentsMenu by remember { mutableStateOf(false) }
     var concurrentMenu by remember { mutableStateOf(false) }
     var showProxyDialog by remember { mutableStateOf(false) }
+    var showLicenses by remember { mutableStateOf(false) }
     var timeDialog by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
     var allFilesAccess by remember { mutableStateOf(Environment.isExternalStorageManager()) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -623,6 +629,7 @@ fun SettingsScreen(
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
             ) {
+                Column {
                 SettingRow(
                     icon = Icons.Rounded.Info,
                     title = "About Hekza",
@@ -636,6 +643,24 @@ fun SettingsScreen(
                         )
                     },
                 )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
+                SettingRow(
+                    icon = Icons.Rounded.Description,
+                    title = "Open source licenses",
+                    subtitle = "Apache 2.0 and third-party notices",
+                    onClick = { showLicenses = true },
+                    trailing = {
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                )
+                }
             }
 
             Text(
@@ -652,6 +677,10 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
+
+            if (showLicenses) {
+                OpenSourceLicensesDialog(onDismiss = { showLicenses = false })
+            }
 
             if (showFolderAccessHint) {
                 AlertDialog(
@@ -741,6 +770,32 @@ private fun TimeDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun OpenSourceLicensesDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val notices = remember {
+        runCatching {
+            context.assets.open("third_party_notices.txt")
+                .bufferedReader()
+                .use { it.readText() }
+        }.getOrDefault("")
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Open source licenses") },
+        text = {
+            Text(
+                text = notices,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
         },
     )
 }

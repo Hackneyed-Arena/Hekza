@@ -1,0 +1,33 @@
+Hekza
+Copyright 2026 Hackneyed
+
+Hekza is licensed under the Apache License, Version 2.0.
+You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+
+This product includes software developed by third parties:
+
+AndroidX, Jetpack Compose, Material 3, Room, DocumentFile,
+Lifecycle and Activity  -  Apache License 2.0
+Copyright The Android Open Source Project
+
+OkHttp  -  Apache License 2.0
+Copyright Square, Inc.
+
+Kotlin and kotlinx.coroutines  -  Apache License 2.0
+Copyright JetBrains s.r.o. and Kotlin contributors
+
+Material Icons  -  Apache License 2.0
+Copyright Google LLC
+
+libtorrent4j  -  MIT License
+Copyright Alden Torres and contributors
+
+libtorrent (bundled natively by libtorrent4j)  -  BSD 3-Clause License
+Copyright Arvid Norberg and contributors
+
+Ad/tracker host list  -  Peter Lowe's Ad and tracking server list
+https://pgl.yoyo.org/adservers/
+
+The Google, DuckDuckGo and Bing marks are trademarks of their
+respective owners and are used only to identify the selected
+search engine.
