@@ -25,8 +25,12 @@ Copyright Alden Torres and contributors
 libtorrent (bundled natively by libtorrent4j)  -  BSD 3-Clause License
 Copyright Arvid Norberg and contributors
 
-Ad/tracker host list  -  Peter Lowe's Ad and tracking server list
-https://pgl.yoyo.org/adservers/
+Ad/tracker host list  -  Steven Black's unified hosts (MIT License)
+Copyright (c) 2026 Steven Black
+https://github.com/StevenBlack/hosts
+
+Full license texts are bundled in the app under
+Settings > Open source licenses.
 
 The Google, DuckDuckGo and Bing marks are trademarks of their
 respective owners and are used only to identify the selected
