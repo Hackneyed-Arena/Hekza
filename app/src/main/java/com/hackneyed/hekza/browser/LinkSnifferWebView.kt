@@ -853,18 +853,24 @@ fun LinkSnifferWebView(
                         request: WebResourceRequest?,
                     ): WebResourceResponse? {
                         val url = request?.url?.toString()
-                        if (url != null) {
-                            // Drop ad/tracker subresources; the main document
-                            // is always left alone so pages never go blank.
-                            if (!request.isForMainFrame &&
-                                adBlockEnabledState.value &&
-                                AdBlocker.isBlockedHost(context, url)
-                            ) {
-                                return AdBlocker.emptyResponse()
-                            }
-                            sniffer.offerNetwork(url)
+                        // Drop ad/tracker subresources; the main document is
+                        // always left alone so pages never go blank.
+                        if (url != null && !request.isForMainFrame &&
+                            adBlockEnabledState.value &&
+                            AdBlocker.isBlockedHost(context, url)
+                        ) {
+                            return AdBlocker.emptyResponse()
                         }
-                        return super.shouldInterceptRequest(view, request)
+                        val response = super.shouldInterceptRequest(view, request)
+                        if (url != null) {
+                            sniffer.offerNetwork(url)
+                            // Extension-less media (videoplayback, stream
+                            // endpoints) is recognized by its MIME type.
+                            response?.mimeType?.let { mime ->
+                                sniffer.offer(LinkSniffer.sniffMime(url, mime))
+                            }
+                        }
+                        return response
                     }
 
                     override fun shouldOverrideUrlLoading(

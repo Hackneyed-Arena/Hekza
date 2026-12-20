@@ -48,6 +48,46 @@ object LinkSniffer {
         return path.substringAfterLast('.', "").lowercase().takeIf { it in EXTENSIONS }
     }
 
+    /** Media and stream types worth offering even without a file extension. */
+    val MEDIA_MIMES = setOf(
+        "video/mp4", "video/webm", "video/quicktime", "video/x-flv", "video/x-matroska",
+        "audio/mpeg", "audio/mp4", "audio/aac", "audio/ogg", "audio/webm", "audio/x-wav",
+        "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml",
+    )
+
+    /**
+     * Sniff a response by its MIME type: catches extension-less media URLs
+     * (for example YouTube's videoplayback) while ignoring stream segments,
+     * whose manifests are captured instead.
+     */
+    fun sniffMime(url: String, mimeType: String?): SniffedLink? {
+        if (!isHttp(url)) return null
+        val mime = mimeType?.substringBefore(';')?.trim()?.lowercase() ?: return null
+        if (mime !in MEDIA_MIMES) return null
+        if (isSegment(url)) return null
+        val extension = when {
+            mime.contains("mpegurl") -> "m3u8"
+            mime.contains("dash") -> "mpd"
+            else -> mime.substringAfter('/').substringBefore('+')
+        }
+        val derived = DownloadFiles.fileNameFromUrl(url)
+        val fileName = if (derived.contains('.')) derived else "media.$extension"
+        return SniffedLink(
+            url = url,
+            fileName = fileName,
+            mimeType = mime,
+            source = SniffSource.NETWORK,
+        )
+    }
+
+    /** Individual stream fragments, not a whole file. */
+    private fun isSegment(url: String): Boolean {
+        val path = url.substringBefore('?').lowercase()
+        return path.endsWith(".ts") || path.endsWith(".m4s") ||
+            path.endsWith(".cmfv") || path.endsWith(".cmfa") ||
+            path.endsWith(".m4v") || path.contains("/segment")
+    }
+
     /** Sniff a network request URL; only known downloadable extensions pass. */
     fun sniffNetwork(url: String): SniffedLink? {
         val extension = extensionOf(url) ?: return null
