@@ -46,14 +46,14 @@ private const val DESKTOP_USER_AGENT =
         "Chrome/131.0.0.0 Safari/537.36"
 
 /**
- * Keeps `target="_blank"` anchor clicks in the current tab instead of letting
- * the WebView ask for a popup window. File links are left alone so the
- * download flow still sees them.
+ * Opens `target="_blank"` anchor clicks as real tabs (Chrome behaviour) so the
+ * original page stays reachable. File links are left alone so the download
+ * flow still sees them.
  */
-private fun sameTabLinkScript(): String = """
+private fun newTabLinkScript(): String = """
     (function() {
-      if (window.__hekzaSameTabHook) return;
-      window.__hekzaSameTabHook = true;
+      if (window.__hekzaTabsHook) return;
+      window.__hekzaTabsHook = true;
       var downloadable = /\.(zip|img|apk|bin|dat|mp4|mp3|pdf|tar|gz|7z|rar|iso|exe|msi|deb|xz|bz2|wav|mkv|webm|epub)$/i;
       document.addEventListener('click', function(e) {
         var el = e.target;
@@ -65,7 +65,7 @@ private fun sameTabLinkScript(): String = """
         if (downloadable.test(path)) return;
         e.preventDefault();
         e.stopPropagation();
-        window.location.href = el.href;
+        window.HekzaTabs.open(el.href);
       }, true);
     })();
 """.trimIndent()
@@ -534,8 +534,9 @@ fun LinkSnifferWebView(
     initialUrl: String? = null,
     onSaveSessionState: ((Bundle) -> Unit)? = null,
     onLinkLongPress: ((String) -> Unit)? = null,
+    onOpenInNewTab: ((String) -> Unit)? = null,
     onDownloadRequest: ((SniffedLink) -> Unit)? = null,
-    openBlankLinksInPlace: Boolean = true,
+    openBlankLinksInNewTab: Boolean = true,
     tabId: Long = -1L,
     modifier: Modifier = Modifier,
 ) {
@@ -588,6 +589,10 @@ fun LinkSnifferWebView(
                 if (desktopMode) settings.userAgentString = DESKTOP_USER_AGENT
 
                 blobBridge?.let { addJavascriptInterface(it, BlobDownloadBridge.JS_NAME) }
+                addJavascriptInterface(
+                    NewTabBridge { url -> onOpenInNewTab?.invoke(url) },
+                    NewTabBridge.JS_NAME,
+                )
 
                 setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
                     controller.onFindResult(activeMatchOrdinal, numberOfMatches)
@@ -813,8 +818,8 @@ fun LinkSnifferWebView(
                         if (adBlockEnabledState.value) {
                             view?.evaluateJavascript(AdBlocker.cosmeticScript(), null)
                         }
-                        if (openBlankLinksInPlace) {
-                            view?.evaluateJavascript(sameTabLinkScript(), null)
+                        if (openBlankLinksInNewTab) {
+                            view?.evaluateJavascript(newTabLinkScript(), null)
                         }
                         if (blobBridge != null) {
                             view?.evaluateJavascript(blobHookScript(), null)
@@ -827,8 +832,8 @@ fun LinkSnifferWebView(
                         if (adBlockEnabledState.value) {
                             view?.evaluateJavascript(AdBlocker.cosmeticScript(), null)
                         }
-                        if (openBlankLinksInPlace) {
-                            view?.evaluateJavascript(sameTabLinkScript(), null)
+                        if (openBlankLinksInNewTab) {
+                            view?.evaluateJavascript(newTabLinkScript(), null)
                         }
                     }
 

@@ -498,6 +498,10 @@ fun BrowserScreen(
                                 session.persistTabs()
                             },
                             onLinkLongPress = { url -> longPressedLink = url },
+                            onOpenInNewTab = { url ->
+                                session.newTab(url)
+                                sniffer.reset()
+                            },
                             onDownloadRequest = { link ->
                                 // The click supersedes any sniffed copy.
                                 sniffer.remove(link)
