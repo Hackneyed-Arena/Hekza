@@ -1,0 +1,19 @@
+Components bundled with Hekza and the licenses they use.
+
+Hekza app code - Apache-2.0 - Copyright 2026 Hackneyed
+
+AndroidX, Jetpack Compose, Material 3, Room, DocumentFile, Lifecycle, Activity - Apache-2.0 - Copyright The Android Open Source Project
+
+OkHttp - Apache-2.0 - Copyright Square, Inc.
+
+Kotlin and kotlinx.coroutines - Apache-2.0 - Copyright JetBrains s.r.o. and Kotlin contributors
+
+Material Icons - Apache-2.0 - Copyright Google LLC
+
+libtorrent4j - MIT - Copyright (c) Alden Torres and contributors
+
+libtorrent (bundled natively by libtorrent4j) - BSD-3-Clause - Copyright (c) 2003-2026 Arvid Norberg
+
+Steven Black's unified hosts list - MIT - Copyright (c) 2026 Steven Black - https://github.com/StevenBlack/hosts
+
+The Google, DuckDuckGo and Bing marks are trademarks of their respective owners and are used only to identify the selected search engine.

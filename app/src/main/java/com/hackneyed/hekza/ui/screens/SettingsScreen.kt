@@ -72,8 +72,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -798,32 +802,96 @@ private fun TimeDialog(
 @Composable
 private fun OpenSourceLicensesDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val notices = remember {
+    val entries = remember {
         runCatching {
-            context.assets.open("third_party_notices.txt")
-                .bufferedReader()
-                .use { it.readText() }
-        }.getOrDefault("")
+            context.assets.list(LICENSE_DIR).orEmpty().sorted().map { name ->
+                name to context.assets.open("$LICENSE_DIR/$name")
+                    .bufferedReader()
+                    .use { it.readText() }
+            }
+        }.getOrDefault(emptyList())
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Open source licenses") },
-        text = {
-            Text(
-                text = notices,
-                // Monospace keeps the license texts' indentation aligned.
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontFamily = FontFamily.Monospace,
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.85f)
+                    .padding(20.dp),
+            ) {
+                Text(
+                    text = "Licenses",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "Open source components bundled with Hekza",
                     fontSize = 11.sp,
-                    lineHeight = 16.sp,
-                ),
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
-        },
-    )
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(top = 8.dp),
+                ) {
+                    items(entries) { (name, text) ->
+                        Text(
+                            text = name.substringBeforeLast('.'),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                        )
+                        Text(
+                            text = reflowLicense(text),
+                            fontSize = 11.sp,
+                            lineHeight = 17.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.align(Alignment.End),
+                ) {
+                    Text("Close", fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+private const val LICENSE_DIR = "licenses"
+
+/**
+ * The bundled texts are hard-wrapped for a terminal: join the lines of each
+ * paragraph so the dialog can wrap them to its own width instead of showing
+ * ragged, double-wrapped fragments.
+ */
+private fun reflowLicense(text: String): String {
+    val out = StringBuilder()
+    val paragraph = StringBuilder()
+    fun flush() {
+        if (paragraph.isNotEmpty()) {
+            out.append(paragraph).append("\n\n")
+            paragraph.clear()
+        }
+    }
+    text.lineSequence().forEach { raw ->
+        val line = raw.trim()
+        if (line.isEmpty()) {
+            flush()
+        } else {
+            if (paragraph.isNotEmpty()) paragraph.append(' ')
+            paragraph.append(line)
+        }
+    }
+    flush()
+    return out.toString().trim()
 }
 
 @Composable
