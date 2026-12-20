@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material.icons.rounded.Wifi
@@ -100,6 +101,7 @@ fun SettingsScreen(
     onAdBlockChange: (Boolean) -> Unit,
     onExportDownloads: (android.net.Uri) -> Unit,
     onImportDownloads: (android.net.Uri) -> Unit,
+    onCheckForUpdates: () -> Unit,
     onAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -630,6 +632,23 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.surfaceContainer,
             ) {
                 Column {
+                SettingRow(
+                    icon = Icons.Rounded.SystemUpdate,
+                    title = "Check for updates",
+                    subtitle = "Current version ${BuildConfig.VERSION_NAME}",
+                    onClick = onCheckForUpdates,
+                    trailing = {
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
                 SettingRow(
                     icon = Icons.Rounded.Info,
                     title = "About Hekza",

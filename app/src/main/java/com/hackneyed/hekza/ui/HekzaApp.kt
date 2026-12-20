@@ -21,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -29,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hackneyed.hekza.BuildConfig
 import com.hackneyed.hekza.browser.BrowserViewModel
 import com.hackneyed.hekza.browser.FullscreenState
 import com.hackneyed.hekza.browser.PopupWindowState
@@ -44,11 +46,19 @@ import com.hackneyed.hekza.ui.components.FloatingNavWithFab
 import com.hackneyed.hekza.ui.components.FullscreenWebContent
 import com.hackneyed.hekza.ui.components.PopupWebContent
 import com.hackneyed.hekza.ui.components.TorrentSelectionDialog
+import com.hackneyed.hekza.ui.components.UpdateDialog
+import com.hackneyed.hekza.ui.components.UpdateDialogState
+import com.hackneyed.hekza.update.AppUpdate
+import com.hackneyed.hekza.update.UpdateChecker
+import com.hackneyed.hekza.update.UpdateInstaller
 import com.hackneyed.hekza.ui.screens.BrowserScreen
 import com.hackneyed.hekza.ui.screens.FilesScreen
 import com.hackneyed.hekza.ui.screens.SettingsScreen
 import com.hackneyed.hekza.ui.sheets.AddLinkSheet
 import com.hackneyed.hekza.ui.sheets.DownloadConfirmSheet
+import kotlinx.coroutines.launch
+import java.io.File
+import android.widget.Toast
 
 @Composable
 fun HekzaApp(
@@ -72,6 +82,15 @@ fun HekzaApp(
     val fullscreen = remember { FullscreenState() }
     val popupState = remember { PopupWindowState() }
     val browserSession: BrowserViewModel = viewModel()
+
+    // In-app updater (from the GitHub releases of the Hekza repo).
+    val updateScope = rememberCoroutineScope()
+    var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
+    var updateState by remember { mutableStateOf<UpdateDialogState>(UpdateDialogState.Idle) }
+    var updateApk by remember { mutableStateOf<File?>(null) }
+    LaunchedEffect(Unit) {
+        availableUpdate = UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
+    }
 
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val aggregateSpeed by viewModel.aggregateSpeed.collectAsStateWithLifecycle()
@@ -235,6 +254,22 @@ fun HekzaApp(
                     onCloseOnCompleteChange = viewModel::setCloseOnComplete,
                     onExportDownloads = { uri -> viewModel.exportDownloads(uri, csv = false) },
                     onImportDownloads = viewModel::importDownloads,
+                    onCheckForUpdates = {
+                        updateScope.launch {
+                            val found = UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
+                            if (found != null) {
+                                updateState = UpdateDialogState.Idle
+                                updateApk = null
+                                availableUpdate = found
+                            } else {
+                                Toast.makeText(
+                                    appContext,
+                                    "Hekza is up to date",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                    },
                     onAbout = { showAbout = true },
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -273,6 +308,41 @@ fun HekzaApp(
         popupState.view?.let { view ->
             PopupWebContent(view = view, onClose = { popupState.close() })
         }
+    }
+
+    availableUpdate?.let { update ->
+        UpdateDialog(
+            update = update,
+            state = updateState,
+            onDismiss = {
+                availableUpdate = null
+                updateState = UpdateDialogState.Idle
+                updateApk = null
+            },
+            onUpdate = {
+                val apk = updateApk
+                if (apk != null) {
+                    UpdateInstaller.install(appContext, apk)
+                } else {
+                    updateScope.launch {
+                        updateState = UpdateDialogState.Downloading(0f)
+                        val file = UpdateChecker.downloadApk(appContext, update) { done, total ->
+                            updateState = UpdateDialogState.Downloading(
+                                if (total > 0L) done.toFloat() / total else 0f,
+                            )
+                        }
+                        if (file != null) {
+                            updateApk = file
+                            updateState = UpdateDialogState.Ready
+                        } else {
+                            updateState = UpdateDialogState.Failed(
+                                "Download failed or the APK was not signed with the same key",
+                            )
+                        }
+                    }
+                }
+            },
+        )
     }
 
     TorrentSelection.pending?.let { request ->
