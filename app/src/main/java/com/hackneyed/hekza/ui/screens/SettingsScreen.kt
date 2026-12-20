@@ -72,7 +72,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -809,7 +811,12 @@ private fun OpenSourceLicensesDialog(onDismiss: () -> Unit) {
         text = {
             Text(
                 text = notices,
-                style = MaterialTheme.typography.bodySmall,
+                // Monospace keeps the license texts' indentation aligned.
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                ),
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             )
         },
