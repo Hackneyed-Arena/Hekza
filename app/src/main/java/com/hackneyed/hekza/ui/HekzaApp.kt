@@ -211,6 +211,7 @@ fun HekzaApp(
                     popupState = popupState,
                     searchEngine = SearchEngine.fromId(settings.searchEngine),
                     adBlockEnabled = settings.adBlock,
+                    onAdBlockChange = viewModel::setAdBlock,
                     navExpanded = navExpanded,
                     onSettings = { tab = HekzaTab.SETTINGS },
                     visible = browserVisible,

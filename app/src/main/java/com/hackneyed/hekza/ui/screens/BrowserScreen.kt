@@ -49,6 +49,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -166,6 +167,7 @@ fun BrowserScreen(
     searchEngine: SearchEngine,
     navExpanded: Boolean = true,
     adBlockEnabled: Boolean = true,
+    onAdBlockChange: (Boolean) -> Unit = {},
     onSettings: () -> Unit = {},
     visible: Boolean = true,
     refreshRequest: com.hackneyed.hekza.data.DownloadEntity? = null,
@@ -497,6 +499,8 @@ fun BrowserScreen(
                 session.persistTabs()
                 controller.applyDesktopMode(tab.desktopMode)
             },
+            adBlockEnabled = adBlockEnabled,
+            onToggleAdBlock = { onAdBlockChange(!adBlockEnabled) },
             canShare = hasPage,
             onOpenExternal = {
                 val url = controller.currentUrl.ifBlank { address }
@@ -888,6 +892,8 @@ private fun BrowserTopBar(
     onFindInPage: () -> Unit,
     desktopEnabled: Boolean,
     onToggleDesktop: () -> Unit,
+    adBlockEnabled: Boolean,
+    onToggleAdBlock: () -> Unit,
     canShare: Boolean,
     onOpenExternal: () -> Unit,
     onShare: () -> Unit,
@@ -1148,6 +1154,19 @@ private fun BrowserTopBar(
                     onClick = {
                         onMenuExpandedChange(false)
                         onToggleDesktop()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Ad blocker") },
+                    leadingIcon = { Icon(Icons.Rounded.Block, null) },
+                    trailingIcon = if (adBlockEnabled) {
+                        { Icon(Icons.Rounded.Check, null) }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        onMenuExpandedChange(false)
+                        onToggleAdBlock()
                     },
                 )
                 DropdownMenuItem(
