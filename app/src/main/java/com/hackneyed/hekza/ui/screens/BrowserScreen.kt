@@ -363,11 +363,14 @@ fun BrowserScreen(
     }
 
     // The browser stays composed (hidden) on other tabs so its WebView never
-    // has to be rebuilt; it must not grab focus or back presses while hidden.
+    // has to be rebuilt; it must not grab focus, back presses or keep playing
+    // media while hidden.
     LaunchedEffect(visible) {
         if (!visible) {
             focusManager.clearFocus()
             keyboard?.hide()
+            controller.pauseMedia()
+            popupState.pauseMedia()
         }
     }
 

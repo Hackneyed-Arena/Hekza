@@ -22,6 +22,14 @@ class PopupWindowState {
         view = webView
     }
 
+    /** Pauses media in the popup when the browser tab is left. */
+    fun pauseMedia() {
+        view?.evaluateJavascript(
+            "document.querySelectorAll('audio,video').forEach(function(m){m.pause()})",
+            null,
+        )
+    }
+
     fun close() {
         val current = view ?: return
         view = null
