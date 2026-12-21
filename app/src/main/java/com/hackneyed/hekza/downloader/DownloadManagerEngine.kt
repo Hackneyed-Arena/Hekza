@@ -69,6 +69,10 @@ data class ProbeResult(
     val supportsRanges: Boolean = false,
     val validator: String? = null,
     val streamVariants: List<StreamVariant> = emptyList(),
+    val encrypted: Boolean = false,
+    val multiKey: Boolean = false,
+    /** Set when the stream is known to be unplayable (DRM, live, ...). */
+    val error: String? = null,
 )
 
 /**
@@ -375,7 +379,7 @@ class DownloadManagerEngine(
     private fun probeHls(
         url: String,
         headers: Map<String, String> = emptyMap(),
-    ): ProbeResult = runCatching {
+    ): ProbeResult = try {
         when (val playlist = HlsPlaylistParser.parse(url, fetchPlaylistText(url, headers))) {
             is HlsPlaylist.Master -> ProbeResult(
                 mimeType = "application/vnd.apple.mpegurl",
@@ -388,9 +392,15 @@ class DownloadManagerEngine(
                 mimeType = if (playlist.isFmp4) "video/mp4" else "video/mp2t",
                 contentLength = -1L,
                 supportsRanges = false,
+                encrypted = playlist.keyUrls.isNotEmpty(),
+                multiKey = playlist.isMultiKey,
             )
         }
-    }.getOrDefault(ProbeResult())
+    } catch (e: UnsupportedStreamException) {
+        ProbeResult(error = e.message)
+    } catch (_: Exception) {
+        ProbeResult()
+    }
 
     private fun probeDash(
         url: String,
@@ -815,6 +825,8 @@ class DownloadManagerEngine(
             initSegment = media.initSegment,
             mimeType = if (media.isFmp4) "video/mp4" else "video/mp2t",
             extension = if (media.isFmp4) "mp4" else "ts",
+            keyUrls = media.keyUrls,
+            multiKey = media.isMultiKey,
         )
     }
 

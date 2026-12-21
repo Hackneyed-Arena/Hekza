@@ -127,9 +127,99 @@ class HlsPlaylistParserTest {
             #EXT-X-ENDLIST
         """.trimIndent()
 
-        assertThrows(UnsupportedStreamException::class.java) {
+        val error = assertThrows(UnsupportedStreamException::class.java) {
             HlsPlaylistParser.parse("https://cdn.example.com/index.m3u8", playlist)
         }
+        assertTrue(error.message!!.contains("DRM"))
+    }
+
+    @Test
+    fun rejectsNonIdentityKeyFormats() {
+        val playlist = """
+            #EXTM3U
+            #EXT-X-KEY:METHOD=AES-128,URI="key.bin",KEYFORMAT="com.apple.streamingkeydelivery"
+            #EXTINF:4,
+            seg.ts
+            #EXT-X-ENDLIST
+        """.trimIndent()
+
+        val error = assertThrows(UnsupportedStreamException::class.java) {
+            HlsPlaylistParser.parse("https://cdn.example.com/index.m3u8", playlist)
+        }
+        assertTrue(error.message!!.contains("KEYFORMAT"))
+    }
+
+    @Test
+    fun rejectsAesKeyWithoutUri() {
+        assertThrows(UnsupportedStreamException::class.java) {
+            HlsPlaylistParser.parse(
+                "https://cdn.example.com/index.m3u8",
+                "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128\n#EXTINF:4,\nseg.ts\n#EXT-X-ENDLIST\n",
+            )
+        }
+    }
+
+    @Test
+    fun marksMultiKeyPlaylists() {
+        val media = HlsPlaylistParser.parse(
+            "https://cdn.example.com/index.m3u8",
+            """
+            #EXTM3U
+            #EXT-X-KEY:METHOD=AES-128,URI="key1.bin"
+            #EXTINF:4,
+            seg1.ts
+            #EXT-X-KEY:METHOD=AES-128,URI="key2.bin"
+            #EXTINF:4,
+            seg2.ts
+            #EXT-X-ENDLIST
+            """.trimIndent(),
+        ) as HlsPlaylist.Media
+
+        assertTrue(media.isMultiKey)
+        assertEquals(
+            listOf(
+                "https://cdn.example.com/key1.bin",
+                "https://cdn.example.com/key2.bin",
+            ),
+            media.keyUrls,
+        )
+        assertEquals(
+            "https://cdn.example.com/key2.bin",
+            media.segments[1].key!!.uri,
+        )
+    }
+
+    @Test
+    fun resolvesProtocolRelativeKeyUri() {
+        val media = HlsPlaylistParser.parse(
+            "https://cdn.example.com/hls/index.m3u8",
+            "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"//keys.example.com/k.bin\"\n" +
+                "#EXTINF:4,\nseg.ts\n#EXT-X-ENDLIST\n",
+        ) as HlsPlaylist.Media
+
+        assertEquals("https://keys.example.com/k.bin", media.segments.single().key!!.uri)
+    }
+
+    @Test
+    fun sequenceNumberAdvancesAcrossDiscardedPreroll() {
+        val media = HlsPlaylistParser.parse(
+            "https://cdn.example.com/index.m3u8",
+            """
+            #EXTM3U
+            #EXT-X-MEDIA-SEQUENCE:5
+            #EXT-X-KEY:METHOD=AES-128,URI="key.bin"
+            #EXTINF:5,
+            ad.ts
+            #EXT-X-DISCONTINUITY
+            #EXTINF:10,
+            seg1.ts
+            #EXT-X-ENDLIST
+            """.trimIndent(),
+        ) as HlsPlaylist.Media
+
+        assertEquals(1, media.segments.size)
+        // The discarded pre-roll still consumed sequence number 5.
+        assertEquals(6, media.segments.single().key!!.iv!!.last().toInt())
     }
 
     @Test

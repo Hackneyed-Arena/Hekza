@@ -157,6 +157,9 @@ fun DownloadConfirmSheet(
             add(if (size > 0) Format.bytes(size) else "Size unknown")
         }
         mime.takeIf { it.isNotBlank() }?.let(::add)
+        if (probe?.encrypted == true) {
+            add(if (probe.multiKey) "Encrypted (multi-key)" else "Encrypted")
+        }
     }.joinToString(" · ")
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -200,6 +203,14 @@ fun DownloadConfirmSheet(
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
             )
+
+            probe?.error?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
 
             if (variants.size > 1) {
                 ExposedDropdownMenuBox(
@@ -312,7 +323,7 @@ fun DownloadConfirmSheet(
                             qualityIndex,
                         )
                     },
-                    enabled = fileName.isNotBlank(),
+                    enabled = fileName.isNotBlank() && probe?.error == null,
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Text("Start download")
