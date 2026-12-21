@@ -52,6 +52,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     var selectedTabId by mutableStateOf(-1L)
         private set
 
+    /** Download waiting for a refreshed link captured in the browser. */
+    var pendingRefresh by mutableStateOf<com.hackneyed.hekza.data.DownloadEntity?>(null)
+        private set
+
     private var nextId = 1L
 
     var recentPages by mutableStateOf(readRecents())
@@ -80,6 +84,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         selectedTabId = prefs.getLong(KEY_SELECTED, -1L)
             .takeIf { id -> tabs.any { it.id == id } }
             ?: tabs.first().id
+    }
+
+    fun beginRefresh(download: com.hackneyed.hekza.data.DownloadEntity) {
+        pendingRefresh = download
+    }
+
+    fun cancelRefresh() {
+        pendingRefresh = null
     }
 
     fun newTab(url: String = ""): BrowserTab {

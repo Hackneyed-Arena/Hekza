@@ -88,6 +88,10 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         org.json.JSONObject(link.requestHeaders).toString()
                     },
+                    sourcePageUrl = link.requestHeaders.entries
+                        .firstOrNull { it.key.equals("Referer", ignoreCase = true) }
+                        ?.value
+                        ?.takeIf { it.isNotBlank() },
                 ),
             )
             engine.start(id)
@@ -347,6 +351,25 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
             repository.update(
                 download.copy(
                     url = url,
+                    status = DownloadStatus.QUEUED.name,
+                    errorMessage = null,
+                ),
+            )
+            engine.start(download.id)
+        }
+    }
+
+    /** Replaces an expired link (and its session headers) and resumes. */
+    fun applyRefresh(download: DownloadEntity, link: SniffedLink) {
+        viewModelScope.launch {
+            repository.update(
+                download.copy(
+                    url = link.url,
+                    requestHeaders = if (link.requestHeaders.isEmpty()) {
+                        download.requestHeaders
+                    } else {
+                        org.json.JSONObject(link.requestHeaders).toString()
+                    },
                     status = DownloadStatus.QUEUED.name,
                     errorMessage = null,
                 ),
