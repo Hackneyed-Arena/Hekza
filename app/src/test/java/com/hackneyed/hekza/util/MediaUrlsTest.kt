@@ -51,5 +51,24 @@ class MediaUrlsTest {
         assertTrue(MediaUrls.isSegmentUrl("https://x/a/segment12"))
         assertFalse(MediaUrls.isSegmentUrl("https://x/movie.mp4"))
         assertFalse(MediaUrls.isSegmentUrl("https://x/master.m3u8"))
+        // Subtitle tracks stay separate entries even with a segment-like name.
+        assertFalse(MediaUrls.isSegmentUrl("https://x/a/seg1.vtt"))
+        assertFalse(MediaUrls.isSegmentUrl("https://x/a/seg1.srt"))
+    }
+
+    @Test
+    fun recognisesSubtitleBodies() {
+        assertEquals("vtt", MediaUrls.subtitleExtension("WEBVTT\n\n00:00.000 --> 00:01.000"))
+        assertEquals(
+            "srt",
+            MediaUrls.subtitleExtension("1\n00:00:01,000 --> 00:00:02,000\nHello"),
+        )
+        assertEquals(
+            "ass",
+            MediaUrls.subtitleExtension("[Script Info]\nTitle: x\n[Events]\nDialogue: 0,..."),
+        )
+        assertNull(MediaUrls.subtitleExtension("#EXTM3U\n#EXTINF:10,\nseg.ts"))
+        assertEquals("text/vtt", MediaUrls.subtitleMime("vtt"))
+        assertEquals("vtt", MediaUrls.subtitleExtensionForMime("text/vtt; charset=utf-8"))
     }
 }

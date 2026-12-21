@@ -18,9 +18,11 @@ import com.hackneyed.hekza.downloader.stream.HlsPlaylist
 import com.hackneyed.hekza.downloader.stream.HlsPlaylistParser
 import com.hackneyed.hekza.downloader.stream.StreamAssembler
 import com.hackneyed.hekza.downloader.stream.StreamManifest
+import com.hackneyed.hekza.downloader.stream.StreamSegment
 import com.hackneyed.hekza.downloader.stream.StreamVariant
 import com.hackneyed.hekza.downloader.stream.UnsupportedStreamException
 import com.hackneyed.hekza.util.MediaUrls
+import com.hackneyed.hekza.util.PlaylistTokens
 import org.json.JSONObject
 import com.hackneyed.hekza.util.Format
 import androidx.core.content.ContextCompat
@@ -797,14 +799,15 @@ class DownloadManagerEngine(
         variantIndex: Int = -1,
         requestHeaders: Map<String, String> = emptyMap(),
     ): StreamManifest = withContext(Dispatchers.IO) {
-        var playlistUrl = url
+        // The browser may have observed a fresher token for this playlist.
+        var playlistUrl = PlaylistTokens.apply(url)
         var content = fetchPlaylistText(playlistUrl, requestHeaders)
         var variants: List<StreamVariant> = emptyList()
         var selected: StreamVariant? = null
 
         var playlist = HlsPlaylistParser.parse(playlistUrl, content)
         if (playlist is HlsPlaylist.Master) {
-            variants = playlist.variants
+            variants = playlist.variants.map { it.copy(url = PlaylistTokens.apply(it.url)) }
             val best = variants.getOrNull(variantIndex)
                 ?: variants.maxByOrNull { it.bandwidth }
                 ?: variants.first()
@@ -821,13 +824,19 @@ class DownloadManagerEngine(
         StreamManifest(
             variants = variants,
             selectedVariant = selected,
-            segments = media.segments,
-            initSegment = media.initSegment,
+            segments = media.segments.map(::refreshSegment),
+            initSegment = media.initSegment?.let(::refreshSegment),
             mimeType = if (media.isFmp4) "video/mp4" else "video/mp2t",
             extension = if (media.isFmp4) "mp4" else "ts",
             keyUrls = media.keyUrls,
             multiKey = media.isMultiKey,
         )
+    }
+
+    /** Substitutes a part URL the browser saw with a fresher query token. */
+    private fun refreshSegment(segment: StreamSegment): StreamSegment {
+        val url = PlaylistTokens.apply(segment.url)
+        return if (url == segment.url) segment else segment.copy(url = url)
     }
 
     private fun fetchPlaylistText(

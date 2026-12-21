@@ -317,6 +317,10 @@ object DownloadFiles {
             "7z" -> "application/x-7z-compressed"
             "rar" -> "application/vnd.rar"
             "m4a" -> "audio/mp4"
+            "vtt" -> "text/vtt"
+            "srt" -> "application/x-subrip"
+            "ass", "ssa" -> "text/x-ssa"
+            "ttml" -> "application/ttml+xml"
             else -> "application/octet-stream"
         }
     }

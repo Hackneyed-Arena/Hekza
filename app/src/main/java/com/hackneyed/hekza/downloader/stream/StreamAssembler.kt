@@ -10,9 +10,11 @@ import com.hackneyed.hekza.data.DownloadRepository
 import com.hackneyed.hekza.downloader.FileTarget
 import com.hackneyed.hekza.downloader.RandomAccessTarget
 import com.hackneyed.hekza.downloader.SpeedLimiter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -39,6 +41,8 @@ data class StreamResult(
     val extension: String,
     val mimeType: String,
     val converted: Boolean = false,
+    /** Parts that could not be downloaded and were skipped. */
+    val prunedParts: Int = 0,
 )
 
 /**
@@ -118,15 +122,15 @@ class StreamAssembler(
         val remux = convertToMp4 && !ContainerDetector.isDirectlyConcatenable(container)
 
         if (!remux) {
-            val written = assembleDirect(
+            assembleDirect(
                 download = download,
                 items = items,
                 target = target,
                 fresh = fresh,
                 keyCache = keyCache,
                 requestHeaders = requestHeaders,
+                container = container,
             )
-            StreamResult(written, container.extension, container.mimeType)
         } else {
             assembleRemuxed(
                 download = download,
@@ -147,12 +151,18 @@ class StreamAssembler(
         fresh: Boolean,
         keyCache: MutableMap<String, ByteArray>,
         requestHeaders: Map<String, String>,
-    ): Long {
+        container: ContainerFormat,
+    ): StreamResult {
         val saved = if (fresh) {
             null
         } else {
             StreamState.parse(download.segmentState)
-                ?.takeIf { it.totalSegments == items.size && it.completed in 0..items.size }
+                ?.takeIf {
+                    it.totalSegments == items.size &&
+                        it.completed in 0..items.size &&
+                        // A run that pruned every part must be retryable.
+                        !(it.completed == items.size && it.committedBytes == 0L)
+                }
         }
         var completed = saved?.completed ?: 0
         var committed = saved?.committedBytes ?: 0L
@@ -161,32 +171,52 @@ class StreamAssembler(
         var lastPersist = SystemClock.elapsedRealtime()
         var lastSampleBytes = committed
         var lastSampleTime = lastPersist
+        var pruned = 0
+        var lastError: Exception? = null
 
         try {
             for (index in completed until items.size) {
                 var segmentBytes = 0L
-                fetchSegment(items[index], keyCache, requestHeaders) { buffer, read ->
-                    target.writeAt(committed + segmentBytes, buffer, read)
-                    segmentBytes += read
+                try {
+                    retryPart {
+                        // A failed attempt may have written half a part:
+                        // restart it at the last complete boundary.
+                        target.truncate(committed)
+                        segmentBytes = 0L
+                        fetchSegment(items[index], keyCache, requestHeaders) { buffer, read ->
+                            target.writeAt(committed + segmentBytes, buffer, read)
+                            segmentBytes += read
 
-                    val now = SystemClock.elapsedRealtime()
-                    if (now - lastPersist >= PERSIST_INTERVAL_MS) {
-                        val elapsed = (now - lastSampleTime).coerceAtLeast(1L)
-                        val written = committed + segmentBytes
-                        val speed = ((written - lastSampleBytes) * 1000L / elapsed)
-                            .coerceAtLeast(0L)
-                        repository.updateProgress(
-                            id = download.id,
-                            downloadedBytes = written,
-                            totalBytes = estimateTotal(committed, completed, items.size),
-                            speedBytesPerSec = speed,
-                            segmentState = StreamState(completed, committed, items.size).serialize(),
-                        )
-                        speeds.update { it + (download.id to speed) }
-                        lastPersist = now
-                        lastSampleTime = now
-                        lastSampleBytes = written
+                            val now = SystemClock.elapsedRealtime()
+                            if (now - lastPersist >= PERSIST_INTERVAL_MS) {
+                                val elapsed = (now - lastSampleTime).coerceAtLeast(1L)
+                                val written = committed + segmentBytes
+                                val speed = ((written - lastSampleBytes) * 1000L / elapsed)
+                                    .coerceAtLeast(0L)
+                                repository.updateProgress(
+                                    id = download.id,
+                                    downloadedBytes = written,
+                                    totalBytes = estimateTotal(committed, completed, items.size),
+                                    speedBytesPerSec = speed,
+                                    segmentState = StreamState(completed, committed, items.size)
+                                        .serialize(),
+                                )
+                                speeds.update { it + (download.id to speed) }
+                                lastPersist = now
+                                lastSampleTime = now
+                                lastSampleBytes = written
+                            }
+                        }
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Prune the broken part instead of failing the whole file;
+                    // the playable remainder is still worth keeping.
+                    pruned++
+                    lastError = e
+                    runCatching { target.truncate(committed) }
+                    segmentBytes = 0L
                 }
 
                 committed += segmentBytes
@@ -199,7 +229,17 @@ class StreamAssembler(
                     segmentState = StreamState(completed, committed, items.size).serialize(),
                 )
             }
-            return committed
+            if (committed == 0L) {
+                throw IOException(
+                    "All stream parts failed" + (lastError?.message?.let { ": $it" } ?: ""),
+                )
+            }
+            return StreamResult(
+                bytes = committed,
+                extension = container.extension,
+                mimeType = container.mimeType,
+                prunedParts = pruned,
+            )
         } finally {
             withContext(NonCancellable) {
                 repository.updateProgress(
@@ -246,11 +286,16 @@ class StreamAssembler(
                 ?.takeIf { it.totalSegments == items.size }
                 ?: RemuxState(totalSegments = items.size)
         }
+        // A previous run that pruned every part leaves done at the end with
+        // nothing committed: start over on retry instead of remuxing nothing.
+        if (state.phase == RMX_PARTS && state.done > 0 && state.committed == 0L) {
+            state = RemuxState(totalSegments = items.size)
+        }
         // A copy can only resume into an output that still exists.
         if (state.phase == RMX_COPY && !state.raw && !remuxed.exists()) {
             state = RemuxState(totalSegments = items.size)
         }
-        if (state.done > 0 && !source.exists()) {
+        if (state.phase != RMX_PARTS && !source.exists()) {
             state = RemuxState(totalSegments = items.size)
         }
         if (fresh) target.truncate(0)
@@ -290,21 +335,35 @@ class StreamAssembler(
                     sourceTarget.truncate(state.committed)
                     var lastPersist = SystemClock.elapsedRealtime()
                     var lastBytes = state.committed
+                    var lastError: Exception? = null
                     for (index in state.done until items.size) {
                         var segmentBytes = 0L
-                        fetchSegment(items[index], keyCache, requestHeaders) { buffer, read ->
-                            sourceTarget.writeAt(state.committed + segmentBytes, buffer, read)
-                            segmentBytes += read
-                            val now = SystemClock.elapsedRealtime()
-                            if (now - lastPersist >= PERSIST_INTERVAL_MS) {
-                                val written = state.committed + segmentBytes
-                                val speed = ((written - lastBytes) * 1000L /
-                                    (now - lastPersist).coerceAtLeast(1L)).coerceAtLeast(0L)
-                                speeds.update { it + (download.id to speed) }
-                                persist(speed, inFlight = segmentBytes)
-                                lastPersist = now
-                                lastBytes = written
+                        try {
+                            retryPart {
+                                sourceTarget.truncate(state.committed)
+                                segmentBytes = 0L
+                                fetchSegment(items[index], keyCache, requestHeaders) { buffer, read ->
+                                    sourceTarget.writeAt(state.committed + segmentBytes, buffer, read)
+                                    segmentBytes += read
+                                    val now = SystemClock.elapsedRealtime()
+                                    if (now - lastPersist >= PERSIST_INTERVAL_MS) {
+                                        val written = state.committed + segmentBytes
+                                        val speed = ((written - lastBytes) * 1000L /
+                                            (now - lastPersist).coerceAtLeast(1L))
+                                            .coerceAtLeast(0L)
+                                        speeds.update { it + (download.id to speed) }
+                                        persist(speed, inFlight = segmentBytes)
+                                        lastPersist = now
+                                        lastBytes = written
+                                    }
+                                }
                             }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            lastError = e
+                            runCatching { sourceTarget.truncate(state.committed) }
+                            segmentBytes = 0L
                         }
                         state = state.copy(
                             done = index + 1,
@@ -317,6 +376,12 @@ class StreamAssembler(
                             ),
                         )
                         persist(0)
+                    }
+                    if (state.committed == 0L) {
+                        throw IOException(
+                            "All stream parts failed" +
+                                (lastError?.message?.let { ": $it" } ?: ""),
+                        )
                     }
                     sourceTarget.flush()
                 } finally {
@@ -402,6 +467,22 @@ class StreamAssembler(
             }
             if (key.uri.isBlank()) {
                 throw UnsupportedStreamException("AES-128 key URI is missing")
+            }
+        }
+    }
+
+    /** Retries a flaky part a few times before the caller prunes it. */
+    private suspend fun <T> retryPart(block: suspend () -> T): T {
+        var attempt = 0
+        while (true) {
+            try {
+                return block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                attempt++
+                if (attempt >= MAX_PART_ATTEMPTS) throw e
+                delay(PART_RETRY_DELAY_MS * attempt)
             }
         }
     }
@@ -693,12 +774,25 @@ class StreamAssembler(
             }
 
             if (state.phase == PHASE_MUX) {
-                try {
-                    muxTracks(videoFile, audioFile, muxedFile)
-                } catch (_: Exception) {
-                    // A codec the device cannot mux: keep the video track
-                    // rather than losing the whole download.
+                val hasVideo = videoFile.length() > 0L
+                val hasAudio = audioFile.length() > 0L
+                if (!hasVideo && !hasAudio) {
+                    // Reset so the next retry downloads the parts again.
+                    state = initialState()
+                    throw IOException("All stream parts failed")
+                }
+                if (hasVideo && hasAudio) {
+                    try {
+                        muxTracks(videoFile, audioFile, muxedFile)
+                    } catch (_: Exception) {
+                        // A codec the device cannot mux: keep the video track
+                        // rather than losing the whole download.
+                        videoFile.copyTo(muxedFile, overwrite = true)
+                    }
+                } else if (hasVideo) {
                     videoFile.copyTo(muxedFile, overwrite = true)
+                } else {
+                    audioFile.copyTo(muxedFile, overwrite = true)
                 }
                 state = state.copy(phase = PHASE_COPY, copiedBytes = 0L)
                 persist(0L)
@@ -724,7 +818,7 @@ class StreamAssembler(
             val outputFormat = ContainerDetector.detect(muxedFile)
             val extension = when {
                 outputFormat != ContainerFormat.FMP4 -> outputFormat.extension
-                videoItems.isEmpty() -> "m4a"
+                videoItems.isEmpty() || videoFile.length() == 0L -> "m4a"
                 else -> "mp4"
             }
             val mime = when (extension) {
@@ -759,9 +853,21 @@ class StreamAssembler(
             var committed = startBytes
             for (index in startIndex until items.size) {
                 var segmentBytes = 0L
-                fetchSegment(items[index], keyCache, requestHeaders) { buffer, read ->
-                    target.writeAt(committed + segmentBytes, buffer, read)
-                    segmentBytes += read
+                try {
+                    retryPart {
+                        target.truncate(committed)
+                        segmentBytes = 0L
+                        fetchSegment(items[index], keyCache, requestHeaders) { buffer, read ->
+                            target.writeAt(committed + segmentBytes, buffer, read)
+                            segmentBytes += read
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Pruned: the other parts (or track) may still be usable.
+                    runCatching { target.truncate(committed) }
+                    segmentBytes = 0L
                 }
                 committed += segmentBytes
                 completed = index + 1
@@ -886,6 +992,8 @@ class StreamAssembler(
         private const val BUFFER_SIZE = 64 * 1024
         private const val PERSIST_INTERVAL_MS = 700L
         private const val PREFIX_SIZE = 512
+        private const val MAX_PART_ATTEMPTS = 3
+        private const val PART_RETRY_DELAY_MS = 500L
     }
 }
 
