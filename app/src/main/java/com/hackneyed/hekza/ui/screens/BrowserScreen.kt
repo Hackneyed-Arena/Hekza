@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.print.PrintManager
+import android.webkit.CookieManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -97,6 +98,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -143,12 +146,17 @@ import com.hackneyed.hekza.browser.PopupWindowState
 import com.hackneyed.hekza.browser.RefreshMatcher
 import com.hackneyed.hekza.browser.SearchEngine
 import com.hackneyed.hekza.browser.SearchSuggestions
+import com.hackneyed.hekza.browser.ServiceWorkerFetchBridge
 import com.hackneyed.hekza.browser.SniffedLink
 import com.hackneyed.hekza.browser.SniffSource
+import com.hackneyed.hekza.di.ServiceLocator
 import com.hackneyed.hekza.downloader.DownloadFiles
+import com.hackneyed.hekza.downloader.FileTarget
 import com.hackneyed.hekza.ui.components.fileVisualFor
 import com.hackneyed.hekza.util.Format
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
 
 @Composable
 fun BrowserScreen(
@@ -173,18 +181,71 @@ fun BrowserScreen(
     val fileChooser = remember { FileChooserHost() }
     val permissionHost = remember { PagePermissionHost() }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val currentOnGet by rememberUpdatedState(onGet)
+    val currentController by rememberUpdatedState(controller)
+    val serviceWorkerBridge = remember { ServiceLocator.serviceWorkerBridge }
     val blobBridge = remember {
-        BlobDownloadBridge(context.cacheDir) { url, fileName, mimeType, size ->
-            onGet(
-                SniffedLink(
-                    url = url,
-                    fileName = fileName,
-                    mimeType = mimeType,
-                    sizeBytes = size,
-                    source = SniffSource.DOWNLOAD,
-                ),
-            )
-        }
+        BlobDownloadBridge(
+            cacheRoot = context.cacheDir,
+            onBlobReady = { url, fileName, mimeType, size ->
+                currentOnGet(
+                    SniffedLink(
+                        url = url,
+                        fileName = fileName,
+                        mimeType = mimeType,
+                        sizeBytes = size,
+                        source = SniffSource.DOWNLOAD,
+                    ),
+                )
+            },
+            onFailed = { blobUrl, fileName, mimeType ->
+                // The page could not read the blob (MSE): try the network URL
+                // it was mapped to, through the page's service worker.
+                val networkUrl = sniffer.networkUrlForObjectUrl(blobUrl)
+                val mediaUrl = networkUrl?.takeIf { url ->
+                    val path = url.substringBefore('?').lowercase()
+                    !path.endsWith(".m3u8") && !path.endsWith(".mpd")
+                }
+                if (mediaUrl != null && serviceWorkerBridge.isSupported()) {
+                    scope.launch {
+                        val directory = File(context.cacheDir, "blobs").apply { mkdirs() }
+                        val file = File(directory, "sw_${System.currentTimeMillis()}.bin")
+                        val target = FileTarget(file)
+                        val saved = runCatching {
+                            serviceWorkerBridge.fetch(
+                                url = mediaUrl,
+                                target = target,
+                                options = ServiceWorkerFetchBridge.Options(
+                                    userAgent = currentController.webView
+                                        ?.settings?.userAgentString,
+                                    acceptThirdPartyCookies = currentController.webView?.let {
+                                        CookieManager.getInstance()
+                                            .acceptThirdPartyCookies(it)
+                                    } ?: true,
+                                    referer = currentController.currentUrl.ifBlank { null },
+                                ),
+                            )
+                        }.getOrNull()
+                        runCatching { target.flush() }
+                        runCatching { target.close() }
+                        if (saved != null && saved > 0L) {
+                            currentOnGet(
+                                SniffedLink(
+                                    url = DownloadFiles.BLOB_CACHE_PREFIX + file.absolutePath,
+                                    fileName = fileName,
+                                    mimeType = mimeType,
+                                    sizeBytes = saved,
+                                    source = SniffSource.DOWNLOAD,
+                                ),
+                            )
+                        } else {
+                            file.delete()
+                        }
+                    }
+                }
+            },
+        )
     }
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),

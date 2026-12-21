@@ -21,6 +21,8 @@ import java.io.FileOutputStream
 class BlobDownloadBridge(
     cacheRoot: File,
     private val onBlobReady: (url: String, fileName: String, mimeType: String, size: Long) -> Unit,
+    private val onFailed: (blobUrl: String, fileName: String, mimeType: String) -> Unit =
+        { _, _, _ -> },
 ) {
     private val directory = File(cacheRoot, "blobs").apply { mkdirs() }
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -29,6 +31,7 @@ class BlobDownloadBridge(
     private var file: File? = null
     private var name: String = "download.bin"
     private var mime: String = "application/octet-stream"
+    private var blobUrl: String = ""
     private var bytesWritten: Long = 0L
 
     init {
@@ -41,9 +44,10 @@ class BlobDownloadBridge(
     }
 
     @JavascriptInterface
-    fun start(fileName: String, mimeType: String) {
+    fun start(fileName: String, mimeType: String, blobUrl: String) {
         synchronized(this) {
             discardLocked()
+            this.blobUrl = blobUrl
             val sanitized = DownloadFiles.sanitizeFileName(fileName)
             name = if (sanitized.contains('.')) {
                 sanitized
@@ -106,7 +110,14 @@ class BlobDownloadBridge(
 
     @JavascriptInterface
     fun fail(message: String) {
-        discard()
+        val failed = synchronized(this) {
+            val current = if (file != null) Triple(blobUrl, name, mime) else null
+            discardLocked()
+            current
+        }
+        if (failed != null) {
+            mainHandler.post { onFailed(failed.first, failed.second, failed.third) }
+        }
     }
 
     fun discard() {
@@ -118,6 +129,7 @@ class BlobDownloadBridge(
         output = null
         file?.delete()
         file = null
+        blobUrl = ""
         bytesWritten = 0L
     }
 

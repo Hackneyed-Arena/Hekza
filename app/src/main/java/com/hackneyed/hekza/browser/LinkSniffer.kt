@@ -328,6 +328,9 @@ class LinkSnifferState {
         contentLength: Long,
     ) = offer(LinkSniffer.fromDownload(url, contentDisposition, mimeType, contentLength))
 
+    fun networkUrlForObjectUrl(objectUrl: String): String? =
+        _links.value.firstOrNull { it.objectUrl == objectUrl }?.url
+
     fun remove(link: SniffedLink) {
         synchronized(seen) { seen.remove(link.url.substringBefore('#')) }
         _links.update { current -> current.filterNot { it.url == link.url } }

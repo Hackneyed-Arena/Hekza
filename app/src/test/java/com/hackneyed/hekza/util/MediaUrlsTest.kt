@@ -71,4 +71,24 @@ class MediaUrlsTest {
         assertEquals("text/vtt", MediaUrls.subtitleMime("vtt"))
         assertEquals("vtt", MediaUrls.subtitleExtensionForMime("text/vtt; charset=utf-8"))
     }
+
+    @Test
+    fun splitsAndMergesUrlIdentity() {
+        assertEquals("https://cdn.example.com:8443", MediaUrls.origin("https://cdn.example.com:8443/a/b?x=1"))
+        assertEquals(
+            "https://cdn.example.com/a/b",
+            MediaUrls.normalizedPath("https://cdn.example.com/a/b?token=1#frag"),
+        )
+        assertEquals(
+            mapOf("token" to "old", "id" to "2"),
+            MediaUrls.queryParameters("https://cdn.example.com/a/b?token=old&id=2"),
+        )
+        assertEquals(
+            "https://cdn.example.com/a/b?token=new&id=2&expires=9",
+            MediaUrls.withQueryDelta(
+                "https://cdn.example.com/a/b?token=old&id=2",
+                mapOf("token" to "new", "expires" to "9"),
+            ),
+        )
+    }
 }

@@ -1,6 +1,7 @@
 package com.hackneyed.hekza.di
 
 import android.content.Context
+import com.hackneyed.hekza.browser.ServiceWorkerFetchBridge
 import com.hackneyed.hekza.data.DownloadRepository
 import com.hackneyed.hekza.data.HekzaDatabase
 import com.hackneyed.hekza.data.SettingsStore
@@ -23,7 +24,8 @@ object ServiceLocator {
             val repository = DownloadRepository(database.downloadDao())
             val settings = SettingsStore(app)
             val engine = DownloadManagerEngine(app, repository, settings)
-            services = Services(database, repository, settings, engine)
+            val serviceWorkerBridge = ServiceWorkerFetchBridge(app)
+            services = Services(database, repository, settings, engine, serviceWorkerBridge)
         }
     }
 
@@ -34,6 +36,8 @@ object ServiceLocator {
     val repository: DownloadRepository get() = requireServices().repository
     val settings: SettingsStore get() = requireServices().settings
     val engine: DownloadManagerEngine get() = requireServices().engine
+    val serviceWorkerBridge: ServiceWorkerFetchBridge
+        get() = requireServices().serviceWorkerBridge
 }
 
 private class Services(
@@ -41,4 +45,5 @@ private class Services(
     val repository: DownloadRepository,
     val settings: SettingsStore,
     val engine: DownloadManagerEngine,
+    val serviceWorkerBridge: ServiceWorkerFetchBridge,
 )
