@@ -71,6 +71,7 @@ fun HekzaApp(
     var showAbout by remember { mutableStateOf(false) }
     var showAddLink by remember { mutableStateOf(false) }
     var confirmLink by remember { mutableStateOf<SniffedLink?>(null) }
+    var refreshRequest by remember { mutableStateOf<com.hackneyed.hekza.data.DownloadEntity?>(null) }
 
     // A .torrent opened from another app lands in the Files list.
     LaunchedEffect(incomingTorrent) {
@@ -213,6 +214,9 @@ fun HekzaApp(
                     navExpanded = navExpanded,
                     onSettings = { tab = HekzaTab.SETTINGS },
                     visible = browserVisible,
+                    refreshRequest = refreshRequest,
+                    onRefreshHandled = { refreshRequest = null },
+                    onRefreshApply = viewModel::applyRefresh,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -233,6 +237,18 @@ fun HekzaApp(
                     onImportTorrent = viewModel::enqueueTorrentFile,
                     onGenerateSequence = viewModel::enqueueSequence,
                     onInspect = viewModel::inspect,
+                    onRefreshLink = { download ->
+                        if (download.sourcePageUrl.isNullOrBlank()) {
+                            Toast.makeText(
+                                appContext,
+                                "No source page saved for this download",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        } else {
+                            refreshRequest = download
+                            tab = HekzaTab.BROWSER
+                        }
+                    },
                     onAbout = { showAbout = true },
                     modifier = Modifier.fillMaxSize(),
                 )

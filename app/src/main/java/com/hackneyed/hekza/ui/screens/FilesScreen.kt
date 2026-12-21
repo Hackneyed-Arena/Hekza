@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Info
@@ -100,6 +101,7 @@ fun FilesScreen(
     onImportTorrent: (android.net.Uri) -> Unit,
     onGenerateSequence: (String, Int, Int) -> Unit,
     onInspect: suspend (DownloadEntity) -> FileInspection?,
+    onRefreshLink: (DownloadEntity) -> Unit,
     onAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -197,6 +199,14 @@ fun FilesScreen(
             actions = {
                 if (selectedIds.isNotEmpty()) {
                     val selectedItems = downloads.filter { it.id in selectedIds }
+                    if (selectedItems.size == 1 &&
+                        selectedItems.first().statusEnum == DownloadStatus.FAILED
+                    ) {
+                        val item = selectedItems.first()
+                        IconButton(onClick = { onRefreshLink(item) }) {
+                            Icon(Icons.Rounded.Refresh, "Refresh link")
+                        }
+                    }
                     if (selectedItems.size == 1 &&
                         selectedItems.first().statusEnum == DownloadStatus.COMPLETED
                     ) {

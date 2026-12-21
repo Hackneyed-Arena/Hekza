@@ -140,6 +140,7 @@ import com.hackneyed.hekza.browser.LinkSnifferState
 import com.hackneyed.hekza.browser.LinkSnifferWebView
 import com.hackneyed.hekza.browser.PagePermissionHost
 import com.hackneyed.hekza.browser.PopupWindowState
+import com.hackneyed.hekza.browser.RefreshMatcher
 import com.hackneyed.hekza.browser.SearchEngine
 import com.hackneyed.hekza.browser.SearchSuggestions
 import com.hackneyed.hekza.browser.SniffedLink
@@ -159,6 +160,9 @@ fun BrowserScreen(
     adBlockEnabled: Boolean = true,
     onSettings: () -> Unit = {},
     visible: Boolean = true,
+    refreshRequest: com.hackneyed.hekza.data.DownloadEntity? = null,
+    onRefreshHandled: () -> Unit = {},
+    onRefreshApply: (com.hackneyed.hekza.data.DownloadEntity, SniffedLink) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val session: BrowserViewModel = viewModel()
@@ -324,6 +328,61 @@ fun BrowserScreen(
             session.persistTabs()
             controller.load(target)
         }
+    }
+
+    // Refresh-link flow: reopen the source page and wait for a new capture.
+    LaunchedEffect(refreshRequest) {
+        val target = refreshRequest ?: return@LaunchedEffect
+        val page = target.sourcePageUrl
+        if (!page.isNullOrBlank()) {
+            session.beginRefresh(target)
+            navigate(page)
+        }
+        onRefreshHandled()
+    }
+
+    val pendingRefresh = session.pendingRefresh
+    var refreshCandidate by remember { mutableStateOf<SniffedLink?>(null) }
+    LaunchedEffect(links, pendingRefresh) {
+        val target = pendingRefresh ?: return@LaunchedEffect
+        links.firstOrNull { RefreshMatcher.matches(target, it) }?.let { refreshCandidate = it }
+    }
+
+    refreshCandidate?.let { candidate ->
+        val target = pendingRefresh
+        AlertDialog(
+            onDismissRequest = {
+                refreshCandidate = null
+                session.cancelRefresh()
+            },
+            title = { Text("Refreshed link found") },
+            text = {
+                Text(
+                    "Update \"${target?.fileName}\" with the new link and resume " +
+                        "it from where it stopped?",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (target != null) onRefreshApply(target, candidate)
+                        refreshCandidate = null
+                    },
+                ) {
+                    Text("Update & resume")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        refreshCandidate = null
+                        session.cancelRefresh()
+                    },
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     var menuExpanded by remember { mutableStateOf(false) }
