@@ -103,7 +103,7 @@ private fun blobFetchScript(
               if (el && el.download) name = el.download;
             }
             if (!name) name = 'download_' + Date.now();
-            $bridge.start(name, $mime || blob.type || 'application/octet-stream');
+            $bridge.start(name, $mime || blob.type || 'application/octet-stream', url);
             const chunkSize = 1024 * 1024;
             for (let start = 0; start < blob.size; start += chunkSize) {
               const slice = blob.slice(start, start + chunkSize);
@@ -141,7 +141,7 @@ private fun blobHookScript(): String {
               const response = await fetch(url);
               const blob = await response.blob();
               if (!name) name = 'download_' + Date.now();
-              bridge.start(name, blob.type || 'application/octet-stream');
+              bridge.start(name, blob.type || 'application/octet-stream', url);
               const chunkSize = 1024 * 1024;
               for (let start = 0; start < blob.size; start += chunkSize) {
                 const slice = blob.slice(start, start + chunkSize);
