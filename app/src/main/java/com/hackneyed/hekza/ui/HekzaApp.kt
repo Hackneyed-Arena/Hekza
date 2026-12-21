@@ -268,6 +268,7 @@ fun HekzaApp(
                     onProxyChange = viewModel::setProxy,
                     onQuietHoursChange = viewModel::setQuietHours,
                     onCloseOnCompleteChange = viewModel::setCloseOnComplete,
+                    onConvertTsToMp4Change = viewModel::setConvertTsToMp4,
                     onExportDownloads = { uri -> viewModel.exportDownloads(uri, csv = false) },
                     onImportDownloads = viewModel::importDownloads,
                     onCheckForUpdates = {

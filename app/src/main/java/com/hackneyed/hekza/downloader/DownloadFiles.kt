@@ -172,6 +172,46 @@ object DownloadFiles {
         runCatching { context.contentResolver.delete(uri, null, null) }
     }
 
+    /**
+     * Renames (and re-types) a finished destination after the stream was
+     * remuxed or kept in its raw container. Returns the new target URI, or
+     * null when the provider refused the change.
+     */
+    fun rename(
+        context: Context,
+        targetUri: String?,
+        newFileName: String,
+        mimeType: String,
+    ): String? {
+        val target = targetUri ?: return null
+        val safe = sanitizeFileName(newFileName)
+        return runCatching {
+            if (target.startsWith(ContentResolver.SCHEME_CONTENT)) {
+                val uri = Uri.parse(target)
+                if (uri.authority == MediaStore.AUTHORITY) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, safe)
+                        if (mimeType.isNotBlank()) {
+                            put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                        }
+                    }
+                    if (context.contentResolver.update(uri, values, null, null) > 0) {
+                        target
+                    } else {
+                        null
+                    }
+                } else {
+                    DocumentsContract.renameDocument(context.contentResolver, uri, safe)
+                        ?.toString()
+                }
+            } else {
+                val file = File(target)
+                val renamed = File(file.parentFile, safe)
+                if (file.renameTo(renamed)) renamed.absolutePath else null
+            }
+        }.getOrNull()
+    }
+
     /** Deletes the stored file/document behind a finished download. */
     fun deleteTarget(context: Context, targetUri: String?) {
         val target = targetUri ?: return

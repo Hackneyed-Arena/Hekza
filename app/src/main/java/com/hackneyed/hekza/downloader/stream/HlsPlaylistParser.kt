@@ -197,9 +197,11 @@ object HlsPlaylistParser {
     private fun parseIv(value: String): ByteArray? {
         val hex = value.trim().removePrefix("0x").removePrefix("0X")
         if (hex.isEmpty() || hex.length % 2 != 0) return null
-        val bytes = ByteArray(hex.length / 2) { index ->
-            hex.substring(index * 2, index * 2 + 2).toInt(16).toByte()
-        }
+        val bytes = runCatching {
+            ByteArray(hex.length / 2) { index ->
+                hex.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+            }
+        }.getOrNull() ?: return null
         return if (bytes.size >= 16) bytes.copyOfRange(bytes.size - 16, bytes.size) else {
             ByteArray(16).also { bytes.copyInto(it, 16 - bytes.size) }
         }

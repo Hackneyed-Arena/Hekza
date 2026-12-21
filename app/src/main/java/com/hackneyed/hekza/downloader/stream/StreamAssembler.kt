@@ -21,12 +21,25 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import javax.crypto.Cipher
 import javax.crypto.CipherInputStream
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
+
+/**
+ * Outcome of assembling a stream: the final byte count plus the container the
+ * bytes actually ended up in (remuxing can change `.ts` to `.mp4` and can fall
+ * back to the raw container on failure).
+ */
+data class StreamResult(
+    val bytes: Long,
+    val extension: String,
+    val mimeType: String,
+    val converted: Boolean = false,
+)
 
 /**
  * Resume state for a stream. Kept in the existing `segmentState` column so no
@@ -57,6 +70,10 @@ data class StreamState(
 /**
  * Downloads an HLS/DASH manifest segment by segment, decrypting AES-128
  * segments and appending them to the destination in order.
+ *
+ * When the parts turn out to be MPEG-TS or ADTS AAC (or a mix), they are
+ * collected in a cache file and stream-copied into MP4 with [Mp4Remuxer].
+ * A failed remux keeps the raw download instead of losing it.
  */
 class StreamAssembler(
     private val client: OkHttpClient,
@@ -64,6 +81,7 @@ class StreamAssembler(
     private val speeds: MutableStateFlow<Map<Long, Long>>,
     private val cacheDir: File,
     private val speedLimiter: SpeedLimiter,
+    private val remuxer: Mp4Remuxer = Mp4Remuxer(),
 ) {
 
     suspend fun assemble(
@@ -71,12 +89,64 @@ class StreamAssembler(
         manifest: StreamManifest,
         target: RandomAccessTarget,
         fresh: Boolean,
-    ): Long = withContext(Dispatchers.IO) {
+        requestHeaders: Map<String, String> = emptyMap(),
+        convertToMp4: Boolean = true,
+    ): StreamResult = withContext(Dispatchers.IO) {
         val items = buildList {
             manifest.initSegment?.let(::add)
             addAll(manifest.segments)
         }
+        if (items.isEmpty()) throw IOException("No stream parts to download")
 
+        val keyCache = mutableMapOf<String, ByteArray>()
+        val detected = detectContainer(items.first(), keyCache, requestHeaders, manifest)
+        // An fMP4 init section followed by TS media must not be concatenated
+        // blindly: trust the media part when the two disagree.
+        val mediaDetected = if (manifest.initSegment != null && manifest.segments.isNotEmpty()) {
+            detectContainer(manifest.segments.first(), keyCache, requestHeaders, manifest)
+        } else {
+            detected
+        }
+        val container = if (detected == ContainerFormat.FMP4 &&
+            mediaDetected != ContainerFormat.FMP4
+        ) {
+            mediaDetected
+        } else {
+            detected
+        }
+        val remux = convertToMp4 && !ContainerDetector.isDirectlyConcatenable(container)
+
+        if (!remux) {
+            val written = assembleDirect(
+                download = download,
+                items = items,
+                target = target,
+                fresh = fresh,
+                keyCache = keyCache,
+                requestHeaders = requestHeaders,
+            )
+            StreamResult(written, container.extension, container.mimeType)
+        } else {
+            assembleRemuxed(
+                download = download,
+                items = items,
+                detected = container,
+                target = target,
+                fresh = fresh,
+                keyCache = keyCache,
+                requestHeaders = requestHeaders,
+            )
+        }
+    }
+
+    private suspend fun assembleDirect(
+        download: DownloadEntity,
+        items: List<StreamSegment>,
+        target: RandomAccessTarget,
+        fresh: Boolean,
+        keyCache: MutableMap<String, ByteArray>,
+        requestHeaders: Map<String, String>,
+    ): Long {
         val saved = if (fresh) {
             null
         } else {
@@ -87,7 +157,6 @@ class StreamAssembler(
         var committed = saved?.committedBytes ?: 0L
         target.truncate(if (fresh) 0L else committed)
 
-        val keyCache = mutableMapOf<String, ByteArray>()
         var lastPersist = SystemClock.elapsedRealtime()
         var lastSampleBytes = committed
         var lastSampleTime = lastPersist
@@ -95,7 +164,7 @@ class StreamAssembler(
         try {
             for (index in completed until items.size) {
                 var segmentBytes = 0L
-                fetchSegment(items[index], keyCache) { buffer, read ->
+                fetchSegment(items[index], keyCache, requestHeaders) { buffer, read ->
                     target.writeAt(committed + segmentBytes, buffer, read)
                     segmentBytes += read
 
@@ -129,7 +198,7 @@ class StreamAssembler(
                     segmentState = StreamState(completed, committed, items.size).serialize(),
                 )
             }
-            committed
+            return committed
         } finally {
             withContext(NonCancellable) {
                 repository.updateProgress(
@@ -144,9 +213,183 @@ class StreamAssembler(
         }
     }
 
+    /**
+     * Downloads the parts into a cache file, remuxes it to MP4 (stream copy)
+     * and copies the result into [target].
+     *
+     * The progress bar is split in two halves: parts fill the first half, the
+     * remux/copy fills the second, so it never jumps backwards. The remux
+     * percentage itself is reported in the segment state.
+     */
+    private suspend fun assembleRemuxed(
+        download: DownloadEntity,
+        items: List<StreamSegment>,
+        detected: ContainerFormat,
+        target: RandomAccessTarget,
+        fresh: Boolean,
+        keyCache: MutableMap<String, ByteArray>,
+        requestHeaders: Map<String, String>,
+    ): StreamResult {
+        val directory = File(cacheDir, "stream_${download.id}")
+        if (fresh) directory.deleteRecursively()
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw IOException("Unable to create the stream cache")
+        }
+        val source = File(directory, "source.${detected.extension}")
+        val remuxed = File(directory, "remuxed.mp4")
+
+        var state = if (fresh) {
+            RemuxState(totalSegments = items.size)
+        } else {
+            RemuxState.parse(download.segmentState)
+                ?.takeIf { it.totalSegments == items.size }
+                ?: RemuxState(totalSegments = items.size)
+        }
+        // A copy can only resume into an output that still exists.
+        if (state.phase == RMX_COPY && !state.raw && !remuxed.exists()) {
+            state = RemuxState(totalSegments = items.size)
+        }
+        if (state.done > 0 && !source.exists()) {
+            state = RemuxState(totalSegments = items.size)
+        }
+        if (fresh) target.truncate(0)
+
+        suspend fun persist(speed: Long, muxPercent: Int? = null, inFlight: Long = 0L) {
+            val written: Long
+            val total: Long
+            when (state.phase) {
+                RMX_REMUX -> {
+                    written = state.committed
+                    total = (state.progressBase * 2).coerceAtLeast(written)
+                }
+
+                RMX_COPY -> {
+                    written = state.committed + state.copiedBytes
+                    total = state.committed + state.outputBytes.coerceAtLeast(state.copiedBytes)
+                }
+
+                else -> {
+                    written = state.committed + inFlight
+                    total = (state.progressBase * 2).coerceAtLeast(written)
+                }
+            }
+            val serialized = if (muxPercent != null) {
+                state.serialize() + "|mux=$muxPercent"
+            } else {
+                state.serialize()
+            }
+            repository.updateProgress(download.id, written, total, speed, serialized)
+        }
+
+        speeds.update { it - download.id }
+        try {
+            if (state.phase == RMX_PARTS) {
+                val sourceTarget = FileTarget(source)
+                try {
+                    sourceTarget.truncate(state.committed)
+                    var lastPersist = SystemClock.elapsedRealtime()
+                    var lastBytes = state.committed
+                    for (index in state.done until items.size) {
+                        var segmentBytes = 0L
+                        fetchSegment(items[index], keyCache, requestHeaders) { buffer, read ->
+                            sourceTarget.writeAt(state.committed + segmentBytes, buffer, read)
+                            segmentBytes += read
+                            val now = SystemClock.elapsedRealtime()
+                            if (now - lastPersist >= PERSIST_INTERVAL_MS) {
+                                val written = state.committed + segmentBytes
+                                val speed = ((written - lastBytes) * 1000L /
+                                    (now - lastPersist).coerceAtLeast(1L)).coerceAtLeast(0L)
+                                speeds.update { it + (download.id to speed) }
+                                persist(speed, inFlight = segmentBytes)
+                                lastPersist = now
+                                lastBytes = written
+                            }
+                        }
+                        state = state.copy(
+                            done = index + 1,
+                            committed = state.committed + segmentBytes,
+                        )
+                        state = state.copy(
+                            progressBase = maxOf(
+                                state.progressBase,
+                                estimateTotal(state.committed, state.done, items.size),
+                            ),
+                        )
+                        persist(0)
+                    }
+                    sourceTarget.flush()
+                } finally {
+                    sourceTarget.close()
+                }
+                state = state.copy(phase = RMX_REMUX, sourceBytes = source.length())
+                persist(0)
+            }
+
+            if (state.phase == RMX_REMUX) {
+                val converted = remuxer.remux(source, remuxed) { fraction ->
+                    persist(0, (fraction * 100).toInt().coerceIn(0, 100))
+                }
+                state = if (converted && remuxed.exists() && remuxed.length() > 0L) {
+                    state.copy(
+                        phase = RMX_COPY,
+                        outputBytes = remuxed.length(),
+                        copiedBytes = 0,
+                        raw = false,
+                    )
+                } else {
+                    state.copy(
+                        phase = RMX_COPY,
+                        outputBytes = source.length(),
+                        copiedBytes = 0,
+                        raw = true,
+                    )
+                }
+                target.truncate(0)
+                persist(0)
+            }
+
+            if (state.phase == RMX_COPY) {
+                val output = if (state.raw) source else remuxed
+                target.truncate(state.copiedBytes)
+                var lastBytes = state.copiedBytes
+                var lastTime = SystemClock.elapsedRealtime()
+                copyInto(output, target, state.copiedBytes) { copied ->
+                    state = state.copy(copiedBytes = copied)
+                    val now = SystemClock.elapsedRealtime()
+                    val speed = ((copied - lastBytes) * 1000L /
+                        (now - lastTime).coerceAtLeast(1L)).coerceAtLeast(0L)
+                    persist(speed)
+                    lastBytes = copied
+                    lastTime = now
+                }
+                target.flush()
+                val length = output.length()
+                val extension = when {
+                    state.raw -> detected.extension
+                    detected == ContainerFormat.ADTS_AAC -> "m4a"
+                    else -> "mp4"
+                }
+                val mime = when {
+                    state.raw -> detected.mimeType
+                    detected == ContainerFormat.ADTS_AAC -> "audio/mp4"
+                    else -> "video/mp4"
+                }
+                directory.deleteRecursively()
+                return StreamResult(length, extension, mime, converted = !state.raw)
+            }
+            throw IOException("The stream conversion did not finish")
+        } finally {
+            withContext(NonCancellable) {
+                persist(0)
+                speeds.update { it - download.id }
+            }
+        }
+    }
+
     private suspend fun fetchSegment(
         segment: StreamSegment,
         keyCache: MutableMap<String, ByteArray>,
+        requestHeaders: Map<String, String>,
         onChunk: suspend (buffer: ByteArray, read: Int) -> Unit,
     ) {
         val request = Request.Builder()
@@ -158,6 +401,7 @@ class StreamAssembler(
                     val length = segment.rangeLength ?: 1L
                     header("Range", "bytes=$start-${start + length - 1}")
                 }
+                requestHeaders.forEach { (name, value) -> header(name, value) }
             }
             .build()
 
@@ -170,14 +414,8 @@ class StreamAssembler(
                 val body = response.body ?: throw IOException("Empty stream segment")
 
                 val input = if (segment.key != null) {
-                    val key = keyCache.getOrPut(segment.key.uri) { fetchKey(segment.key.uri) }
-                    val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
-                    cipher.init(
-                        Cipher.DECRYPT_MODE,
-                        SecretKeySpec(key, "AES"),
-                        IvParameterSpec(segment.key.iv ?: ByteArray(16)),
-                    )
-                    CipherInputStream(body.byteStream(), cipher)
+                    val key = fetchKey(segment.key, keyCache, requestHeaders)
+                    decryptStream(body.byteStream(), key, segment.key.iv ?: ByteArray(16))
                 } else {
                     body.byteStream()
                 }
@@ -198,17 +436,121 @@ class StreamAssembler(
         }
     }
 
-    private fun fetchKey(uri: String): ByteArray {
-        val call = client.newCall(Request.Builder().url(uri).build())
+    /** Reads the first bytes of a part (decrypting when needed) to identify it. */
+    private suspend fun detectContainer(
+        segment: StreamSegment,
+        keyCache: MutableMap<String, ByteArray>,
+        requestHeaders: Map<String, String>,
+        manifest: StreamManifest,
+    ): ContainerFormat {
+        val prefix = runCatching {
+            fetchPrefix(segment, keyCache, requestHeaders)
+        }.getOrNull()
+        if (prefix != null && prefix.isNotEmpty()) {
+            val detected = ContainerDetector.detect(prefix)
+            if (detected != ContainerFormat.UNKNOWN) return detected
+        }
+        return when {
+            manifest.initSegment != null -> ContainerFormat.FMP4
+            manifest.extension == "webm" -> ContainerFormat.WEBM
+            manifest.mimeType.contains("mp2t") -> ContainerFormat.MPEG_TS
+            manifest.mimeType.contains("aac") -> ContainerFormat.ADTS_AAC
+            else -> ContainerFormat.UNKNOWN
+        }
+    }
+
+    private suspend fun fetchPrefix(
+        segment: StreamSegment,
+        keyCache: MutableMap<String, ByteArray>,
+        requestHeaders: Map<String, String>,
+        size: Int = PREFIX_SIZE,
+    ): ByteArray {
+        val start = segment.rangeStart ?: 0L
+        val request = Request.Builder()
+            .url(segment.url)
+            .header("Range", "bytes=$start-${start + size - 1}")
+            .header("Accept-Encoding", "identity")
+            .apply { requestHeaders.forEach { (name, value) -> header(name, value) } }
+            .build()
+        val call = client.newCall(request)
         try {
             call.execute().use { response ->
-                if (!response.isSuccessful) throw IOException("HTTP ${response.code} for AES key")
-                val bytes = response.body?.bytes() ?: throw IOException("Empty AES key")
-                if (bytes.size < 16) throw IOException("Invalid AES key")
-                return bytes.copyOfRange(0, 16)
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                val body = response.body ?: throw IOException("Empty stream prefix")
+                val raw = ByteArray(size)
+                var read = 0
+                body.byteStream().use { input ->
+                    while (read < raw.size) {
+                        val count = input.read(raw, read, raw.size - read)
+                        if (count <= 0) break
+                        read += count
+                    }
+                }
+                val bytes = raw.copyOf(read)
+                // A byte range in the middle of an encrypted part is not
+                // block-aligned with the segment's IV, so don't guess.
+                if (segment.key == null) return bytes
+                if (start != 0L) return ByteArray(0)
+                val key = fetchKey(segment.key, keyCache, requestHeaders)
+                return decryptPrefix(bytes, key, segment.key.iv ?: ByteArray(16))
             }
         } finally {
             call.cancel()
+        }
+    }
+
+    private fun decryptPrefix(bytes: ByteArray, key: ByteArray, iv: ByteArray): ByteArray {
+        val usable = bytes.size - bytes.size % 16
+        if (usable <= 0) return ByteArray(0)
+        val cipher = Cipher.getInstance("AES/CBC/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+        return cipher.update(bytes, 0, usable) ?: ByteArray(0)
+    }
+
+    private fun decryptStream(input: InputStream, key: ByteArray, iv: ByteArray): InputStream {
+        // PKCS7 is PKCS5 with a 16-byte block; fall back when the platform
+        // provider only knows the PKCS5 alias.
+        val cipher = runCatching { Cipher.getInstance("AES/CBC/PKCS7Padding") }
+            .getOrElse { Cipher.getInstance("AES/CBC/PKCS5Padding") }
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+        return CipherInputStream(input, cipher)
+    }
+
+    private fun fetchKey(
+        key: StreamKey,
+        keyCache: MutableMap<String, ByteArray>,
+        requestHeaders: Map<String, String>,
+    ): ByteArray = keyCache.getOrPut(key.uri) {
+        val bytes = if (key.uri.startsWith("data:", ignoreCase = true)) {
+            decodeDataUri(key.uri)
+        } else {
+            val request = Request.Builder()
+                .url(key.uri)
+                .header("Accept-Encoding", "identity")
+                .apply { requestHeaders.forEach { (name, value) -> header(name, value) } }
+                .build()
+            val call = client.newCall(request)
+            try {
+                call.execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IOException("HTTP ${response.code} for the AES key")
+                    }
+                    response.body?.bytes() ?: throw IOException("Empty AES key")
+                }
+            } finally {
+                call.cancel()
+            }
+        }
+        if (bytes.size < 16) throw IOException("Invalid AES key from ${key.uri}")
+        bytes.copyOfRange(0, 16)
+    }
+
+    private fun decodeDataUri(uri: String): ByteArray {
+        val payload = uri.substringAfter(',', "")
+        return if (uri.contains(";base64", ignoreCase = true)) {
+            android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
+        } else {
+            java.net.URLDecoder.decode(payload, "UTF-8").toByteArray()
         }
     }
 
@@ -224,7 +566,8 @@ class StreamAssembler(
         manifest: StreamManifest,
         target: RandomAccessTarget,
         fresh: Boolean,
-    ): Long = withContext(Dispatchers.IO) {
+        requestHeaders: Map<String, String> = emptyMap(),
+    ): StreamResult = withContext(Dispatchers.IO) {
         val directory = File(cacheDir, "stream_${download.id}")
         if (fresh) directory.deleteRecursively()
         if (!directory.exists() && !directory.mkdirs()) {
@@ -267,15 +610,17 @@ class StreamAssembler(
             val written: Long
             val total: Long
             if (state.phase == PHASE_COPY) {
-                written = state.copiedBytes
-                total = muxedFile.takeIf { it.exists() }?.length() ?: 0L
+                val base = state.videoCommitted + state.audioCommitted
+                written = base + state.copiedBytes
+                total = base + (muxedFile.takeIf { it.exists() }?.length() ?: 0L)
+                    .coerceAtLeast(state.copiedBytes)
             } else {
                 written = state.videoCommitted + state.audioCommitted
-                total = estimateTotal(
+                total = (estimateTotal(
                     committed = written,
                     completed = state.videoDone + state.audioDone,
                     totalSegments = videoItems.size + audioItems.size,
-                )
+                ) * 2).coerceAtLeast(written)
             }
             repository.updateProgress(download.id, written, total, speed, state.serialize())
         }
@@ -288,6 +633,7 @@ class StreamAssembler(
                         file = videoFile,
                         startIndex = state.videoDone,
                         startBytes = state.videoCommitted,
+                        requestHeaders = requestHeaders,
                     ) { done, committed ->
                         state = state.copy(videoDone = done, videoCommitted = committed)
                         val now = SystemClock.elapsedRealtime()
@@ -306,6 +652,7 @@ class StreamAssembler(
                         file = audioFile,
                         startIndex = state.audioDone,
                         startBytes = state.audioCommitted,
+                        requestHeaders = requestHeaders,
                     ) { done, committed ->
                         state = state.copy(audioDone = done, audioCommitted = committed)
                         val now = SystemClock.elapsedRealtime()
@@ -349,8 +696,21 @@ class StreamAssembler(
             }
             runCatching { target.flush() }
             val length = muxedFile.length()
+            // Trust the bytes, not the mux attempt: a failed mux leaves the
+            // raw track in place under the .mp4 name.
+            val outputFormat = ContainerDetector.detect(muxedFile)
+            val extension = when {
+                outputFormat != ContainerFormat.FMP4 -> outputFormat.extension
+                videoItems.isEmpty() -> "m4a"
+                else -> "mp4"
+            }
+            val mime = when (extension) {
+                "m4a" -> "audio/mp4"
+                "mp4" -> "video/mp4"
+                else -> outputFormat.mimeType
+            }
             directory.deleteRecursively()
-            length
+            StreamResult(length, extension, mime, converted = outputFormat == ContainerFormat.FMP4)
         } finally {
             withContext(NonCancellable) {
                 persist(0L)
@@ -364,8 +724,10 @@ class StreamAssembler(
         file: File,
         startIndex: Int,
         startBytes: Long,
+        requestHeaders: Map<String, String>,
         onProgress: suspend (completed: Int, committed: Long) -> Unit,
     ) {
+        if (items.isEmpty()) return
         val keyCache = mutableMapOf<String, ByteArray>()
         val target = FileTarget(file)
         try {
@@ -374,7 +736,7 @@ class StreamAssembler(
             var committed = startBytes
             for (index in startIndex until items.size) {
                 var segmentBytes = 0L
-                fetchSegment(items[index], keyCache) { buffer, read ->
+                fetchSegment(items[index], keyCache, requestHeaders) { buffer, read ->
                     target.writeAt(committed + segmentBytes, buffer, read)
                     segmentBytes += read
                 }
@@ -500,12 +862,17 @@ class StreamAssembler(
     companion object {
         private const val BUFFER_SIZE = 64 * 1024
         private const val PERSIST_INTERVAL_MS = 700L
+        private const val PREFIX_SIZE = 512
     }
 }
 
 private const val PHASE_TRACKS = 0
 private const val PHASE_MUX = 1
 private const val PHASE_COPY = 2
+
+private const val RMX_PARTS = 0
+private const val RMX_REMUX = 1
+private const val RMX_COPY = 2
 
 /** Resume state for [StreamAssembler.assembleMuxed]. */
 private data class MuxState(
@@ -536,6 +903,42 @@ private data class MuxState(
                 audioCommitted = parts[6].toLongOrNull() ?: return null,
                 audioTotal = parts[7].toIntOrNull() ?: return null,
                 copiedBytes = parts[8].toLongOrNull() ?: return null,
+            )
+        }
+    }
+}
+
+/** Resume state for [StreamAssembler.assembleRemuxed]. */
+private data class RemuxState(
+    val phase: Int = RMX_PARTS,
+    val done: Int = 0,
+    val committed: Long = 0L,
+    val totalSegments: Int = 0,
+    val sourceBytes: Long = 0L,
+    val outputBytes: Long = 0L,
+    val copiedBytes: Long = 0L,
+    val raw: Boolean = false,
+    val progressBase: Long = 0L,
+) {
+    fun serialize(): String =
+        "RMX|$phase|$done|$committed|$totalSegments|$sourceBytes|" +
+            "$outputBytes|$copiedBytes|${if (raw) 1 else 0}|$progressBase"
+
+    companion object {
+        fun parse(raw: String): RemuxState? {
+            if (!raw.startsWith("RMX|")) return null
+            val parts = raw.split('|')
+            if (parts.size < 10) return null
+            return RemuxState(
+                phase = parts[1].toIntOrNull() ?: return null,
+                done = parts[2].toIntOrNull() ?: return null,
+                committed = parts[3].toLongOrNull() ?: return null,
+                totalSegments = parts[4].toIntOrNull() ?: return null,
+                sourceBytes = parts[5].toLongOrNull() ?: return null,
+                outputBytes = parts[6].toLongOrNull() ?: return null,
+                copiedBytes = parts[7].toLongOrNull() ?: return null,
+                raw = parts[8] == "1",
+                progressBase = parts[9].toLongOrNull() ?: return null,
             )
         }
     }

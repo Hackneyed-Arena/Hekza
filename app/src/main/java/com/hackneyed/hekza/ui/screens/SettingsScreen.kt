@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Search
@@ -102,6 +103,7 @@ fun SettingsScreen(
     onProxyChange: (String, String, Int) -> Unit,
     onQuietHoursChange: (Boolean, Int, Int) -> Unit,
     onCloseOnCompleteChange: (Boolean) -> Unit,
+    onConvertTsToMp4Change: (Boolean) -> Unit,
     onSpeedLimitChange: (Long) -> Unit,
     onSearchEngineChange: (String) -> Unit,
     onAdBlockChange: (Boolean) -> Unit,
@@ -452,6 +454,24 @@ fun SettingsScreen(
                             Switch(
                                 checked = settings.closeOnComplete,
                                 onCheckedChange = onCloseOnCompleteChange,
+                            )
+                        },
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    SettingRow(
+                        icon = Icons.Rounded.Movie,
+                        title = "Convert TS to MP4",
+                        subtitle = "Remux MPEG-TS streams, keeping the raw file on error",
+                        onClick = { onConvertTsToMp4Change(!settings.convertTsToMp4) },
+                        trailing = {
+                            Switch(
+                                checked = settings.convertTsToMp4,
+                                onCheckedChange = onConvertTsToMp4Change,
                             )
                         },
                     )
