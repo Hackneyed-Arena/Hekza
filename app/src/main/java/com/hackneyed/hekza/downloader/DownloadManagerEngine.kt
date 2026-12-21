@@ -9,6 +9,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.SystemClock
+import com.hackneyed.hekza.data.DownloadEntity
 import com.hackneyed.hekza.data.DownloadRepository
 import com.hackneyed.hekza.data.DownloadStatus
 import com.hackneyed.hekza.data.SettingsStore
@@ -19,6 +20,8 @@ import com.hackneyed.hekza.downloader.stream.StreamAssembler
 import com.hackneyed.hekza.downloader.stream.StreamManifest
 import com.hackneyed.hekza.downloader.stream.StreamVariant
 import com.hackneyed.hekza.downloader.stream.UnsupportedStreamException
+import com.hackneyed.hekza.util.MediaUrls
+import org.json.JSONObject
 import com.hackneyed.hekza.util.Format
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
@@ -43,6 +46,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -107,6 +111,23 @@ class DownloadManagerEngine(
         }
 
         override fun connectFailed(uri: URI, sa: SocketAddress, ioe: IOException) = Unit
+    }
+
+    /** Session headers by host while their download runs. */
+    private val sessionHeadersByHost = ConcurrentHashMap<String, Map<String, String>>()
+
+    private val sessionHeaderInterceptor = Interceptor { chain ->
+        val request = chain.request()
+        val headers = sessionHeadersByHost[request.url.host]
+        if (headers.isNullOrEmpty()) {
+            chain.proceed(request)
+        } else {
+            val builder = request.newBuilder()
+            headers.forEach { (name, value) ->
+                if (request.header(name) == null) builder.header(name, value)
+            }
+            chain.proceed(builder.build())
+        }
     }
 
     private val client = OkHttpClient.Builder()
@@ -330,7 +351,10 @@ class DownloadManagerEngine(
     }
 
     /** Probe used by the confirmation sheet to show size/MIME/qualities. */
-    suspend fun probe(url: String): ProbeResult = withContext(Dispatchers.IO) {
+    suspend fun probe(
+        url: String,
+        requestHeaders: Map<String, String> = emptyMap(),
+    ): ProbeResult = withContext(Dispatchers.IO) {
         // A malformed URL must never crash the caller (the link sheet).
         runCatching {
             val blob = blobCacheFile(url)
@@ -341,15 +365,18 @@ class DownloadManagerEngine(
                 )
 
                 url.startsWith(DownloadFiles.BLOB_CACHE_PREFIX) -> ProbeResult()
-                HlsPlaylistParser.isHls(url) -> probeHls(url)
-                DashParser.isDash(url) -> probeDash(url)
-                else -> probeFile(url)
+                HlsPlaylistParser.isHls(url) -> probeHls(url, requestHeaders)
+                DashParser.isDash(url) -> probeDash(url, requestHeaders)
+                else -> probeFile(url, requestHeaders)
             }
         }.getOrDefault(ProbeResult())
     }
 
-    private fun probeHls(url: String): ProbeResult = runCatching {
-        when (val playlist = HlsPlaylistParser.parse(url, fetchPlaylistText(url))) {
+    private fun probeHls(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+    ): ProbeResult = runCatching {
+        when (val playlist = HlsPlaylistParser.parse(url, fetchPlaylistText(url, headers))) {
             is HlsPlaylist.Master -> ProbeResult(
                 mimeType = "application/vnd.apple.mpegurl",
                 contentLength = -1L,
@@ -365,8 +392,11 @@ class DownloadManagerEngine(
         }
     }.getOrDefault(ProbeResult())
 
-    private fun probeDash(url: String): ProbeResult = runCatching {
-        val result = DashParser.parse(url, fetchPlaylistText(url))
+    private fun probeDash(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+    ): ProbeResult = runCatching {
+        val result = DashParser.parse(url, fetchPlaylistText(url, headers))
         ProbeResult(
             mimeType = "application/dash+xml",
             contentLength = -1L,
@@ -375,18 +405,27 @@ class DownloadManagerEngine(
         )
     }.getOrDefault(ProbeResult())
 
-    private fun probeFile(url: String): ProbeResult {
-        val head = Request.Builder().url(url).head().build()
-        var result = executeProbe(head)
-        if (result == null) {
-            val ranged = Request.Builder()
-                .url(url)
-                .header("Range", "bytes=0-0")
-                .header("Accept-Encoding", "identity")
-                .build()
-            result = executeProbe(ranged)
-        }
-        return result ?: ProbeResult()
+    /**
+     * Background-style probe: `Range: bytes=0-` first so a compliant server
+     * reveals the real size and the body prefix can be sniffed, HEAD only as
+     * a fallback.
+     */
+    private fun probeFile(url: String, headers: Map<String, String>): ProbeResult {
+        val ranged = Request.Builder()
+            .url(url)
+            .header("Range", "bytes=0-")
+            .header("Accept-Encoding", "identity")
+            .apply { headers.forEach { (name, value) -> header(name, value) } }
+            .get()
+            .build()
+        val rangedResult = executeProbe(ranged)
+        if (rangedResult != null) return rangedResult
+        val head = Request.Builder()
+            .url(url)
+            .apply { headers.forEach { (name, value) -> header(name, value) } }
+            .head()
+            .build()
+        return executeProbe(head) ?: ProbeResult()
     }
 
     private fun executeProbe(request: Request): ProbeResult? {
@@ -394,14 +433,30 @@ class DownloadManagerEngine(
         return try {
             call.execute().use { response ->
                 if (!response.isSuccessful) return null
+                var mime = MediaUrls.normalizeMime(response.header("Content-Type"))
+                if (request.method == "GET") {
+                    // Read a bounded prefix so manifests served as text/plain
+                    // or octet-stream are still recognised.
+                    val prefix = ByteArray(PROBE_PREFIX_SIZE)
+                    var read = 0
+                    response.body?.byteStream()?.use { input ->
+                        while (read < prefix.size) {
+                            val count = input.read(prefix, read, prefix.size - read)
+                            if (count <= 0) break
+                            read += count
+                        }
+                    }
+                    when (MediaUrls.manifestKind(String(prefix, 0, read, Charsets.UTF_8))) {
+                        MediaUrls.ManifestKind.HLS -> mime = "application/vnd.apple.mpegurl"
+                        MediaUrls.ManifestKind.DASH -> mime = "application/dash+xml"
+                        null -> Unit
+                    }
+                }
                 ProbeResult(
                     fileName = DownloadFiles.parseContentDisposition(
                         response.header("Content-Disposition"),
                     ),
-                    mimeType = response.header("Content-Type")
-                        ?.substringBefore(';')
-                        ?.trim()
-                        ?.takeIf { it.isNotEmpty() },
+                    mimeType = mime,
                     contentLength = parseTotalLength(response),
                     supportsRanges = response.code == 206 ||
                         response.header("Accept-Ranges")?.contains("bytes", ignoreCase = true) == true,
@@ -427,6 +482,14 @@ class DownloadManagerEngine(
     private suspend fun runDownload(id: Long) {
         val initial = repository.get(id) ?: return
         if (initial.statusEnum == DownloadStatus.COMPLETED) return
+
+        // Replay the browser session headers on every request for this host
+        // (engine, stream assembler and playlist fetches share the client).
+        val sessionHeaders = headersOf(initial)
+        val sessionHost = runCatching { java.net.URI(initial.url).host }.getOrNull()
+        if (sessionHost != null && sessionHeaders.isNotEmpty()) {
+            sessionHeadersByHost[sessionHost] = sessionHeaders
+        }
 
         if (settings.settings.value.wifiOnly && !isUnmetered()) {
             repository.setStatusIfRunning(id, DownloadStatus.PAUSED, WAITING_FOR_WIFI)
@@ -659,6 +722,7 @@ class DownloadManagerEngine(
             throw e
         } finally {
             withContext(NonCancellable) {
+                if (sessionHost != null) sessionHeadersByHost.remove(sessionHost)
                 speeds.update { it - id }
                 when {
                     completed -> {
@@ -722,8 +786,15 @@ class DownloadManagerEngine(
         )
     }
 
-    private fun fetchPlaylistText(url: String): String {
-        val call = client.newCall(Request.Builder().url(url).build())
+    private fun fetchPlaylistText(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+    ): String {
+        val request = Request.Builder()
+            .url(url)
+            .apply { headers.forEach { (name, value) -> header(name, value) } }
+            .build()
+        val call = client.newCall(request)
         try {
             call.execute().use { response ->
                 if (!response.isSuccessful) throw IOException("HTTP ${response.code} for playlist")
@@ -1097,6 +1168,14 @@ class DownloadManagerEngine(
         }
     }
 
+    /** Session headers persisted with the download as a JSON map. */
+    private fun headersOf(download: DownloadEntity): Map<String, String> = runCatching {
+        val json = JSONObject(download.requestHeaders)
+        json.keys().asSequence()
+            .associateWith { key -> json.optString(key) }
+            .filterValues { it.isNotBlank() }
+    }.getOrDefault(emptyMap())
+
     private fun isUnmetered(): Boolean {
         val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return false
         val network = connectivity.activeNetwork ?: return false
@@ -1115,6 +1194,7 @@ class DownloadManagerEngine(
 
     companion object {
         private const val BUFFER_SIZE = 64 * 1024
+        private const val PROBE_PREFIX_SIZE = 10 * 1024
         private const val MAX_SEGMENT_RETRIES = 3
         private const val RETRY_BASE_DELAY_MS = 800L
         private const val SERVICE_STOP_GRACE_MS = 2_500L

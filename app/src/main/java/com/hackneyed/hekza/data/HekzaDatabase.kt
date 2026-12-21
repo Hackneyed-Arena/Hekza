@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [DownloadEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class HekzaDatabase : RoomDatabase() {
@@ -23,13 +23,22 @@ abstract class HekzaDatabase : RoomDatabase() {
             }
         }
 
+        /** Session headers (JSON) replayed when downloading. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE downloads ADD COLUMN requestHeaders TEXT NOT NULL DEFAULT ''",
+                )
+            }
+        }
+
         fun build(context: Context): HekzaDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 HekzaDatabase::class.java,
                 "hekza.db",
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }
