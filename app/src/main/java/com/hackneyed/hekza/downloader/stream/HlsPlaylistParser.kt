@@ -76,6 +76,7 @@ object HlsPlaylistParser {
         var expectSegment = false
         var hasEndList = false
         var isFmp4 = false
+        var runStart = 0
         val lastRangeEnd = mutableMapOf<String, Long>()
 
         for (line in lines) {
@@ -118,6 +119,24 @@ object HlsPlaylistParser {
 
                 line.startsWith("#EXTINF") -> expectSegment = true
                 line.startsWith("#EXT-X-ENDLIST") -> hasEndList = true
+                line.startsWith("#EXT-X-PLAYLIST-TYPE:") -> {
+                    if (line.substringAfter(':').trim().equals("LIVE", ignoreCase = true)) {
+                        throw UnsupportedStreamException("Live streams are not supported")
+                    }
+                }
+
+                line.startsWith("#EXT-X-DISCONTINUITY") -> {
+                    // Ad pre-roll isolation: a lone segment before a break is
+                    // an interstitial stitched in front of the content.
+                    if (segments.size - runStart == 1) {
+                        segments.removeAt(segments.lastIndex)
+                        segmentIndex--
+                    }
+                    runStart = segments.size
+                    pendingRange = null
+                    expectSegment = false
+                }
+
                 line.startsWith("#") -> Unit
 
                 expectSegment -> {

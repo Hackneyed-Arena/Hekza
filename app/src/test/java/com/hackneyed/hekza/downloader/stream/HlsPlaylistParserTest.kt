@@ -143,6 +143,38 @@ class HlsPlaylistParserTest {
     }
 
     @Test
+    fun rejectsLivePlaylists() {
+        assertThrows(UnsupportedStreamException::class.java) {
+            HlsPlaylistParser.parse(
+                "https://cdn.example.com/index.m3u8",
+                "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:LIVE\n#EXTINF:10,\nseg1.ts\n",
+            )
+        }
+    }
+
+    @Test
+    fun discardsSingleSegmentPrerollBeforeDiscontinuity() {
+        val playlist = HlsPlaylistParser.parse(
+            "https://cdn.example.com/index.m3u8",
+            "#EXTM3U\n#EXTINF:5,\nad.ts\n#EXT-X-DISCONTINUITY\n" +
+                "#EXTINF:10,\nseg1.ts\n#EXTINF:10,\nseg2.ts\n#EXT-X-ENDLIST\n",
+        ) as HlsPlaylist.Media
+
+        assertEquals(listOf("seg1.ts", "seg2.ts"), playlist.segments.map { it.url.substringAfterLast('/') })
+    }
+
+    @Test
+    fun keepsMultiSegmentRunsAcrossDiscontinuity() {
+        val playlist = HlsPlaylistParser.parse(
+            "https://cdn.example.com/index.m3u8",
+            "#EXTM3U\n#EXTINF:10,\nseg1.ts\n#EXTINF:10,\nseg2.ts\n" +
+                "#EXT-X-DISCONTINUITY\n#EXTINF:10,\nseg3.ts\n#EXT-X-ENDLIST\n",
+        ) as HlsPlaylist.Media
+
+        assertEquals(3, playlist.segments.size)
+    }
+
+    @Test
     fun detectsHlsUrls() {
         assertTrue(HlsPlaylistParser.isHls("https://x.dev/a/master.m3u8?token=1"))
         assertTrue(HlsPlaylistParser.isHls("https://x.dev/stream", "application/vnd.apple.mpegurl"))
