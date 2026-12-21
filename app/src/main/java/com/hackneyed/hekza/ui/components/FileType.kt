@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.ui.graphics.vector.ImageVector
 
 /** Icon + friendly metadata for a file, derived from its extension or MIME. */
@@ -34,6 +35,9 @@ fun fileVisualFor(fileName: String?, mimeType: String?): FileVisual {
         "mp3", "m4a", "flac", "wav", "ogg", "opus" ->
             FileVisual(Icons.Rounded.AudioFile, "Audio", "/Download/Media")
 
+        "vtt", "srt", "ass", "ssa", "ttml" ->
+            FileVisual(Icons.Rounded.Subtitles, "Subtitle", "/Download/Media")
+
         "pdf" -> FileVisual(Icons.Rounded.PictureAsPdf, "PDF", "/Documents")
         "jpg", "jpeg", "png", "webp", "gif", "svg" -> FileVisual(Icons.Rounded.Image, "Image", "/Download")
         "doc", "docx", "txt", "md", "epub" -> FileVisual(Icons.Rounded.Description, "Document", "/Documents")
@@ -51,5 +55,9 @@ private fun mimeToExtension(mimeType: String?): String = when {
     mimeType.contains("zip") -> "zip"
     mimeType.contains("mpegurl") -> "m3u8"
     mimeType.contains("dash") -> "mpd"
+    mimeType.contains("vtt") -> "vtt"
+    mimeType.contains("subrip") -> "srt"
+    mimeType.contains("ssa") -> "ass"
+    mimeType.contains("ttml") -> "ttml"
     else -> ""
 }

@@ -1,6 +1,8 @@
 package com.hackneyed.hekza.browser
 
 import android.webkit.CookieManager
+import com.hackneyed.hekza.downloader.stream.HlsPlaylist
+import com.hackneyed.hekza.downloader.stream.HlsPlaylistParser
 import com.hackneyed.hekza.util.MediaUrls
 import java.net.HttpURLConnection
 import java.net.URL
@@ -51,6 +53,9 @@ class MediaProbe(
         if (!LinkSniffer.isHttp(url)) return false
         val path = url.substringBefore('?').lowercase()
         val extension = path.substringAfterLast('.', "")
+        // HLS playlists are probed so their parts can enter the pending cache;
+        // other known media extensions are captured directly.
+        if (extension == "m3u8") return true
         // Known media extensions are captured directly; static assets never
         // carry a stream.
         if (extension in LinkSniffer.EXTENSIONS) return false
@@ -65,6 +70,7 @@ class MediaProbe(
     ) {
         val prefix = ByteArray(PREFIX_SIZE)
         var read = 0
+        var body = ByteArray(0)
         var total = -1L
         var mime: String? = null
         var connection: HttpURLConnection? = null
@@ -94,9 +100,31 @@ class MediaProbe(
                     if (count <= 0) break
                     read += count
                 }
+                val head = prefix.copyOf(read)
+                if (MediaUrls.manifestKind(String(head, Charsets.UTF_8)) ==
+                    MediaUrls.ManifestKind.HLS
+                ) {
+                    // Playlists can be long: read the rest (bounded) so every
+                    // part is registered, not just the first 10 KB.
+                    val extra = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(16 * 1024)
+                    while (head.size + extra.size() < MAX_PLAYLIST_SIZE) {
+                        val count = input.read(buffer)
+                        if (count <= 0) break
+                        extra.write(buffer, 0, count)
+                    }
+                    body = head + extra.toByteArray()
+                } else {
+                    body = head
+                }
             }
             if (probeGeneration != generation) return
-            val kind = MediaUrls.manifestKind(String(prefix, 0, read, Charsets.UTF_8))
+            val prefixText = String(body, Charsets.UTF_8)
+            val kind = MediaUrls.manifestKind(prefixText)
+            val subtitle = MediaUrls.subtitleExtension(prefixText)
+            if (kind == MediaUrls.ManifestKind.HLS) {
+                registerPlaylist(url, prefixText)
+            }
             sniffer.offer(
                 LinkSniffer.fromProbe(
                     url = url,
@@ -104,6 +132,7 @@ class MediaProbe(
                     length = total,
                     kind = kind,
                     requestHeaders = requestHeaders,
+                    subtitleExtension = subtitle,
                 ),
             )
         } catch (_: Exception) {
@@ -113,9 +142,31 @@ class MediaProbe(
         }
     }
 
+    /**
+     * Feeds the pending-playlist cache: its parts are matched against later
+     * segment loads so refreshed query tokens can be transplanted.
+     */
+    private fun registerPlaylist(url: String, text: String) {
+        runCatching {
+            when (val playlist = HlsPlaylistParser.parse(url, text)) {
+                is HlsPlaylist.Master ->
+                    sniffer.registerPlaylist(url, playlist.variants.map { it.url })
+
+                is HlsPlaylist.Media -> sniffer.registerPlaylist(
+                    url,
+                    buildList {
+                        playlist.initSegment?.let { add(it.url) }
+                        addAll(playlist.segments.map { it.url })
+                    },
+                )
+            }
+        }
+    }
+
     private companion object {
         const val MAX_PARALLEL = 2
         const val PREFIX_SIZE = 10 * 1024
+        const val MAX_PLAYLIST_SIZE = 2 * 1024 * 1024
 
         val STATIC_EXTENSIONS = setOf(
             "js", "css", "png", "jpg", "jpeg", "gif", "svg", "webp", "ico",

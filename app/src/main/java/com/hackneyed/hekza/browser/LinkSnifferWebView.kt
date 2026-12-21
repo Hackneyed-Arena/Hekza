@@ -715,6 +715,7 @@ fun LinkSnifferWebView(
                                         if (request.method == "GET") {
                                             sessionHeaders.record(url, request.requestHeaders)
                                         }
+                                        sniffer.onResourceLoaded(url)
                                         sniffer.offerNetwork(url)
                                         mediaProbe.onRequest(url)
                                     }
@@ -931,6 +932,7 @@ fun LinkSnifferWebView(
                             if (request.method == "GET") {
                                 sessionHeaders.record(url, request.requestHeaders)
                             }
+                            sniffer.onResourceLoaded(url)
                             sniffer.offerNetwork(url)
                             // Extension-less media is identified by probing
                             // the URL in the background.

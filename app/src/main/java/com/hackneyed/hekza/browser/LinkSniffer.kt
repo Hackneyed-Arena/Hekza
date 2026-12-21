@@ -42,6 +42,8 @@ object LinkSniffer {
         "mp4", "m4v", "mkv", "webm", "mov", "m3u8", "mpd",
         // audio
         "mp3", "m4a", "flac", "wav", "ogg", "opus",
+        // subtitles
+        "vtt", "srt", "ass", "ssa", "ttml",
         // archives / packages / documents
         "zip", "tar", "gz", "7z", "rar", "iso", "apk", "apks", "xapk", "pdf", "epub",
     )
@@ -61,6 +63,7 @@ object LinkSniffer {
         "video/mp4", "video/webm", "video/quicktime", "video/x-flv", "video/x-matroska",
         "audio/mpeg", "audio/mp4", "audio/aac", "audio/ogg", "audio/webm", "audio/x-wav",
         "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml",
+        "text/vtt", "application/x-subrip", "text/x-ssa", "application/ttml+xml",
     )
 
     /**
@@ -76,7 +79,8 @@ object LinkSniffer {
         val extension = when {
             mime.contains("mpegurl") -> "m3u8"
             mime.contains("dash") -> "mpd"
-            else -> mime.substringAfter('/').substringBefore('+')
+            else -> MediaUrls.subtitleExtensionForMime(mime)
+                ?: mime.substringAfter('/').substringBefore('+')
         }
         val derived = DownloadFiles.fileNameFromUrl(url)
         val fileName = if (derived.contains('.')) derived else "media.$extension"
@@ -101,10 +105,13 @@ object LinkSniffer {
         length: Long,
         kind: MediaUrls.ManifestKind?,
         requestHeaders: Map<String, String> = emptyMap(),
+        subtitleExtension: String? = null,
     ): SniffedLink? {
         if (!isHttp(url)) return null
         val mime = MediaUrls.normalizeMime(mimeType)
+        val subtitle = subtitleExtension ?: MediaUrls.subtitleExtensionForMime(mime)
         val extension = when {
+            subtitle != null -> subtitle
             kind == MediaUrls.ManifestKind.HLS || mime?.contains("mpegurl") == true -> "m3u8"
             kind == MediaUrls.ManifestKind.DASH || mime?.contains("dash") == true -> "mpd"
             mime?.contains("mp2t") == true -> "ts"
@@ -112,18 +119,26 @@ object LinkSniffer {
         }
         val mediaMime = mime?.startsWith("video/") == true || mime?.startsWith("audio/") == true
         if (extension == null && !mediaMime) return null
-        // Non-manifest items below the floor are trackers or tiny icons.
-        if (extension == null && length in 1 until MediaUrls.MIN_MEDIA_SIZE) return null
+        // Non-manifest items below the floor are trackers or tiny icons;
+        // subtitles are legitimately small.
+        if (subtitle == null && extension == null && length in 1 until MediaUrls.MIN_MEDIA_SIZE) {
+            return null
+        }
         val derived = DownloadFiles.fileNameFromUrl(url)
         val fileName = when {
             derived.contains('.') -> derived
+            subtitle != null -> "subtitle.$subtitle"
             extension != null -> "media.$extension"
             else -> "media." + (mime?.substringAfter('/')?.substringBefore('+') ?: "bin")
         }
         return SniffedLink(
             url = url,
             fileName = DownloadFiles.sanitizeFileName(fileName),
-            mimeType = mime ?: extension?.let { DownloadFiles.guessMimeType("file.$it") }.orEmpty(),
+            mimeType = if (subtitle != null) {
+                MediaUrls.subtitleMime(subtitle)
+            } else {
+                mime ?: extension?.let { DownloadFiles.guessMimeType("file.$it") }.orEmpty()
+            },
             sizeBytes = length,
             source = SniffSource.NETWORK,
             requestHeaders = requestHeaders,
@@ -184,6 +199,9 @@ class LinkSnifferState {
     /** Titles reported for a URL before the link itself was captured. */
     private val titlesByBase = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    /** Playlists captured by the probe, with a bounded part cache. */
+    val pendingPlaylists = PendingPlaylists()
+
     private val _links = MutableStateFlow<List<SniffedLink>>(emptyList())
     val links: StateFlow<List<SniffedLink>> = _links.asStateFlow()
 
@@ -191,7 +209,23 @@ class LinkSnifferState {
         synchronized(seen) { seen.clear() }
         objectUrls.clear()
         titlesByBase.clear()
+        pendingPlaylists.clear()
         _links.value = emptyList()
+    }
+
+    /** Remembers a playlist's parts so refreshed tokens can be transplanted. */
+    fun registerPlaylist(playlistUrl: String, parts: List<String>) {
+        pendingPlaylists.register(playlistUrl, parts)
+    }
+
+    /**
+     * Called for every resource the browser loads. A segment carrying a new
+     * query token refreshes the matching playlist parts; the resulting URLs
+     * are published for the download engine.
+     */
+    fun onResourceLoaded(url: String) {
+        val refresh = pendingPlaylists.onResourceLoaded(url) ?: return
+        com.hackneyed.hekza.util.PlaylistTokens.record(refresh.parts)
     }
 
     /** Registers a blob: URL created by the page (for blob -> media mapping). */
@@ -231,7 +265,29 @@ class LinkSnifferState {
         // Segments belong to a manifest candidate, never to the list.
         if (MediaUrls.isSegmentUrl(link.url)) return
         val key = link.url.substringBefore('#')
-        if (!seen.add(key)) return
+        if (!seen.add(key)) {
+            // A later capture of the same URL may carry the session headers
+            // the first one lacked (for example the probe after a WebView hit).
+            if (link.requestHeaders.isNotEmpty() || link.sizeBytes > 0) {
+                _links.update { current ->
+                    current.map { item ->
+                        if (item.url.substringBefore('#') == key) {
+                            item.copy(
+                                requestHeaders = item.requestHeaders + link.requestHeaders,
+                                sizeBytes = if (item.sizeBytes > 0) {
+                                    item.sizeBytes
+                                } else {
+                                    link.sizeBytes
+                                },
+                            )
+                        } else {
+                            item
+                        }
+                    }
+                }
+            }
+            return
+        }
         // Re-capture of the same item (refreshed query token): update it in
         // place instead of listing a duplicate.
         val existing = _links.value.firstOrNull { item ->

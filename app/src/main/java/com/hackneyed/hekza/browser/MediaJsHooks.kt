@@ -28,6 +28,7 @@ internal fun mediaJsHooksScript(): String = """
 
       var isSegment = function(url) {
         var path = String(url || '').split('?')[0].split('#')[0].toLowerCase();
+        if (/\.(vtt|srt|ass|ssa|ttml)$/.test(path)) return false;
         return /\.(ts|m4s|m4v|cmfv|cmfa)$/.test(path) || /\/seg(ment)?[-_]?\d+/.test(path);
       };
       var isMedia = function(type) {
@@ -35,7 +36,8 @@ internal fun mediaJsHooksScript(): String = """
         type = String(type).toLowerCase();
         return type.indexOf('video/') === 0 || type.indexOf('audio/') === 0 ||
           type.indexOf('mpegurl') >= 0 || type.indexOf('dash') >= 0 ||
-          type.indexOf('mp2t') >= 0;
+          type.indexOf('mp2t') >= 0 || type.indexOf('vtt') >= 0 ||
+          type.indexOf('subrip') >= 0 || type.indexOf('ssa') >= 0;
       };
       var isText = function(type) {
         if (!type) return false;
@@ -49,6 +51,8 @@ internal fun mediaJsHooksScript(): String = """
         var head = String(text).slice(0, 4096).replace(/^\uFEFF/, '').trim();
         if (head.indexOf('#EXTM3U') === 0 || head.indexOf('#EXTINF') === 0) return 'hls';
         if (head.indexOf('<MPD') >= 0) return 'dash';
+        if (head.indexOf('WEBVTT') === 0) return 'vtt';
+        if (head.indexOf('[Script Info]') === 0) return 'ass';
         return '';
       };
       var boundedText = function(response, callback) {
@@ -70,6 +74,8 @@ internal fun mediaJsHooksScript(): String = """
               var kind = classify(text);
               if (kind === 'hls') report(url, 'application/vnd.apple.mpegurl');
               else if (kind === 'dash') report(url, 'application/dash+xml');
+              else if (kind === 'vtt') report(url, 'text/vtt');
+              else if (kind === 'ass') report(url, 'text/x-ssa');
             });
           }
         } catch (e) {}
@@ -102,6 +108,8 @@ internal fun mediaJsHooksScript(): String = """
                   var kind = classify(text);
                   if (kind === 'hls') report(url, 'application/vnd.apple.mpegurl');
                   else if (kind === 'dash') report(url, 'application/dash+xml');
+                  else if (kind === 'vtt') report(url, 'text/vtt');
+                  else if (kind === 'ass') report(url, 'text/x-ssa');
                 }
               }
             } catch (e) {}
