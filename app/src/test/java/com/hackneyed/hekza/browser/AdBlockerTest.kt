@@ -35,4 +35,14 @@ class AdBlockerTest {
     fun emptyHostIsNotBlocked() {
         assertFalse(AdBlocker.matchesHost("", hosts))
     }
+
+    @Test
+    fun cosmeticCssAvoidsGenericAdClassSelectors() {
+        // [class^="ad-"] matched YouTube's player container and stopped
+        // playback; only concrete ad-slot selectors belong here.
+        val script = AdBlocker.cosmeticScript()
+        assertFalse(script.contains("[class^=\"ad-\"]"))
+        assertFalse(script.contains("[class*=\" ad-\"]"))
+        assertTrue(script.contains("ins.adsbygoogle"))
+    }
 }
