@@ -23,6 +23,11 @@ data class SniffedLink(
     val source: SniffSource = SniffSource.NETWORK,
     /** Session headers captured from the browser request (Referer, Origin, UA, Cookie). */
     val requestHeaders: Map<String, String> = emptyMap(),
+    /** Page or video title, used when the URL name is generic. */
+    val title: String? = null,
+    /** blob: URL a media element played, when it could be mapped. */
+    val objectUrl: String? = null,
+    val capturedAt: Long = System.currentTimeMillis(),
 )
 
 /**
@@ -171,12 +176,54 @@ class LinkSnifferState {
 
     private val seen = Collections.synchronizedSet(mutableSetOf<String>())
 
+    /** blob: URLs created by the page, with their creation time. */
+    private data class ObjectUrlInfo(val mime: String, val size: Long, val createdAt: Long)
+
+    private val objectUrls = java.util.concurrent.ConcurrentHashMap<String, ObjectUrlInfo>()
+
+    /** Titles reported for a URL before the link itself was captured. */
+    private val titlesByBase = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     private val _links = MutableStateFlow<List<SniffedLink>>(emptyList())
     val links: StateFlow<List<SniffedLink>> = _links.asStateFlow()
 
     fun reset() {
         synchronized(seen) { seen.clear() }
+        objectUrls.clear()
+        titlesByBase.clear()
         _links.value = emptyList()
+    }
+
+    /** Registers a blob: URL created by the page (for blob -> media mapping). */
+    fun noteObjectUrl(url: String, mime: String, size: Long, createdAt: Long) {
+        objectUrls[url] = ObjectUrlInfo(mime, size, createdAt)
+    }
+
+    /** Remembers a page/video title for the link with the same base URL. */
+    fun noteTitle(url: String, title: String) {
+        if (title.isBlank()) return
+        val base = MediaUrls.baseUrl(url)
+        titlesByBase[base] = title
+        _links.update { current ->
+            current.map { item ->
+                if (MediaUrls.baseUrl(item.url) == base) item.copy(title = title) else item
+            }
+        }
+    }
+
+    /**
+     * Maps a blob: URL played by a media element to the nearest captured
+     * candidate (1 s before to 3 s after its creation).
+     */
+    fun attachObjectUrl(objectUrl: String) {
+        val info = objectUrls[objectUrl] ?: return
+        val candidate = _links.value
+            .filter { it.capturedAt in (info.createdAt - 1_000)..(info.createdAt + 3_000) }
+            .minByOrNull { kotlin.math.abs(it.capturedAt - info.createdAt) }
+            ?: return
+        _links.update { current ->
+            current.map { if (it === candidate) it.copy(objectUrl = objectUrl) else it }
+        }
     }
 
     fun offer(link: SniffedLink?) {
@@ -210,7 +257,10 @@ class LinkSnifferState {
             }
             return
         }
-        _links.update { current -> current + link }
+        val titled = link.copy(
+            title = link.title ?: titlesByBase[MediaUrls.baseUrl(link.url)],
+        )
+        _links.update { current -> current + titled }
     }
 
     fun offerNetwork(url: String) = offer(LinkSniffer.sniffNetwork(url))
