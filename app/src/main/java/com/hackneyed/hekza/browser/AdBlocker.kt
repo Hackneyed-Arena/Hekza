@@ -66,7 +66,6 @@ object AdBlocker {
             "iframe[src*=\"doubleclick.net\"],iframe[src*=\"googlesyndication.com\"]," +
             "iframe[src*=\"amazon-adsystem.com\"]," +
             ".ad-banner,.ad-container,.ad-slot,.ad-wrapper,.advertisement,.adsbox," +
-            "[class^=\"ad-\"],[class*=\" ad-\"]," +
             "[aria-label=\"Advertisement\"]{display:none!important}"
 
     /** JS snippet that injects [COSMETIC_CSS] into the current document. */
