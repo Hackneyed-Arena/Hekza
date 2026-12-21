@@ -11,6 +11,10 @@ fun resolveUrl(base: String, relative: String): String {
     if (relative.startsWith("http://", true) || relative.startsWith("https://", true)) {
         return relative
     }
+    if (relative.startsWith("//")) {
+        val scheme = runCatching { java.net.URI(base).scheme }.getOrNull() ?: "https"
+        return "$scheme:$relative"
+    }
     return runCatching { java.net.URI(base).resolve(relative).toString() }
         .getOrElse { base.substringBeforeLast('/') + "/" + relative.trimStart('/') }
 }
@@ -52,7 +56,15 @@ data class StreamManifest(
     val audioSegments: List<StreamSegment> = emptyList(),
     val audioInitSegment: StreamSegment? = null,
     val audioMimeType: String? = null,
+    /** AES-128 key URIs referenced by the parts (for the "key required" UI). */
+    val keyUrls: List<String> = emptyList(),
+    /** True when the parts do not all share one AES-128 key. */
+    val multiKey: Boolean = false,
 ) {
+    val isEncrypted: Boolean
+        get() = segments.any { it.key != null } ||
+            initSegment?.key != null ||
+            audioSegments.any { it.key != null }
     val totalSegments: Int
         get() = segments.size + if (initSegment != null) 1 else 0
 

@@ -92,6 +92,7 @@ class StreamAssembler(
         requestHeaders: Map<String, String> = emptyMap(),
         convertToMp4: Boolean = true,
     ): StreamResult = withContext(Dispatchers.IO) {
+        validateEncryption(manifest)
         val items = buildList {
             manifest.initSegment?.let(::add)
             addAll(manifest.segments)
@@ -386,6 +387,25 @@ class StreamAssembler(
         }
     }
 
+    private fun validateEncryption(manifest: StreamManifest) {
+        val parts = buildList {
+            manifest.initSegment?.let(::add)
+            addAll(manifest.segments)
+            manifest.audioInitSegment?.let(::add)
+            addAll(manifest.audioSegments)
+        }
+        parts.mapNotNull { it.key }.forEach { key ->
+            if (!key.method.equals("AES-128", ignoreCase = true)) {
+                throw UnsupportedStreamException(
+                    "DRM-protected stream (${key.method}) is not supported; only AES-128 is",
+                )
+            }
+            if (key.uri.isBlank()) {
+                throw UnsupportedStreamException("AES-128 key URI is missing")
+            }
+        }
+    }
+
     private suspend fun fetchSegment(
         segment: StreamSegment,
         keyCache: MutableMap<String, ByteArray>,
@@ -533,9 +553,11 @@ class StreamAssembler(
             try {
                 call.execute().use { response ->
                     if (!response.isSuccessful) {
-                        throw IOException("HTTP ${response.code} for the AES key")
+                        throw IOException(
+                            "AES key unavailable (${key.uri}): HTTP ${response.code}",
+                        )
                     }
-                    response.body?.bytes() ?: throw IOException("Empty AES key")
+                    response.body?.bytes() ?: throw IOException("Empty AES key from ${key.uri}")
                 }
             } finally {
                 call.cancel()
@@ -568,6 +590,7 @@ class StreamAssembler(
         fresh: Boolean,
         requestHeaders: Map<String, String> = emptyMap(),
     ): StreamResult = withContext(Dispatchers.IO) {
+        validateEncryption(manifest)
         val directory = File(cacheDir, "stream_${download.id}")
         if (fresh) directory.deleteRecursively()
         if (!directory.exists() && !directory.mkdirs()) {

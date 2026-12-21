@@ -8,6 +8,8 @@ sealed interface HlsPlaylist {
         val initSegment: StreamSegment?,
         val isLive: Boolean,
         val isFmp4: Boolean,
+        val keyUrls: List<String> = emptyList(),
+        val isMultiKey: Boolean = false,
     ) : HlsPlaylist
 }
 
@@ -77,6 +79,7 @@ object HlsPlaylistParser {
         var hasEndList = false
         var isFmp4 = false
         var runStart = 0
+        val keyUrls = linkedSetOf<String>()
         val lastRangeEnd = mutableMapOf<String, Long>()
 
         for (line in lines) {
@@ -93,6 +96,13 @@ object HlsPlaylistParser {
                         url = resolve(playlistUrl, uri),
                         rangeStart = range?.second,
                         rangeLength = range?.first,
+                        key = key?.let { current ->
+                            if (current.iv != null) {
+                                current
+                            } else {
+                                current.copy(iv = ivFor(mediaSequence))
+                            }
+                        },
                     )
                     isFmp4 = true
                 }
@@ -101,14 +111,25 @@ object HlsPlaylistParser {
                     val attrs = attributes(line.substringAfter(':'))
                     when (val method = attrs["METHOD"] ?: "NONE") {
                         "NONE" -> key = null
-                        "AES-128" -> key = StreamKey(
-                            method = method,
-                            uri = resolve(playlistUrl, attrs["URI"].orEmpty()),
-                            iv = attrs["IV"]?.let(::parseIv),
-                        )
+                        "AES-128" -> {
+                            val keyFormat = attrs["KEYFORMAT"]
+                            if (keyFormat != null && !keyFormat.equals("identity", true)) {
+                                throw UnsupportedStreamException(
+                                    "DRM-protected stream (KEYFORMAT=$keyFormat) is not supported",
+                                )
+                            }
+                            val uri = attrs["URI"]?.takeIf { it.isNotBlank() }
+                                ?: throw UnsupportedStreamException("AES-128 key URI is missing")
+                            key = StreamKey(
+                                method = method,
+                                uri = resolve(playlistUrl, uri),
+                                iv = attrs["IV"]?.let(::parseIv),
+                            )
+                            keyUrls += key!!.uri
+                        }
 
                         else -> throw UnsupportedStreamException(
-                            "Encrypted streams ($method) are not supported",
+                            "DRM-protected stream ($method) is not supported; only AES-128 is",
                         )
                     }
                 }
@@ -130,7 +151,6 @@ object HlsPlaylistParser {
                     // an interstitial stitched in front of the content.
                     if (segments.size - runStart == 1) {
                         segments.removeAt(segments.lastIndex)
-                        segmentIndex--
                     }
                     runStart = segments.size
                     pendingRange = null
@@ -182,6 +202,8 @@ object HlsPlaylistParser {
             initSegment = initSegment,
             isLive = !hasEndList,
             isFmp4 = isFmp4,
+            keyUrls = keyUrls.toList(),
+            isMultiKey = keyUrls.size > 1,
         )
     }
 
