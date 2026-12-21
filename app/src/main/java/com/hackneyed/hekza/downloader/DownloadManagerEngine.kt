@@ -565,10 +565,10 @@ class DownloadManagerEngine(
             val requestedVariant = variantIndexFromUrl(download.url)
             val stream = when {
                 HlsPlaylistParser.isHls(download.url, download.mimeType) ->
-                    resolveHls(download.url, requestedVariant)
+                    resolveHls(download.url, requestedVariant, sessionHeaders)
 
                 DashParser.isDash(download.url, download.mimeType) ->
-                    resolveDash(download.url, requestedVariant)
+                    resolveDash(download.url, requestedVariant, sessionHeaders)
 
                 else -> null
             }
@@ -660,12 +660,13 @@ class DownloadManagerEngine(
                     }
 
                     stream != null -> {
-                        finalTotal = if (stream.hasSeparateAudio) {
+                        val result = if (stream.hasSeparateAudio) {
                             assembler.assembleMuxed(
                                 download = download,
                                 manifest = stream,
                                 target = target,
                                 fresh = destination.fresh,
+                                requestHeaders = sessionHeaders,
                             )
                         } else {
                             assembler.assemble(
@@ -673,7 +674,34 @@ class DownloadManagerEngine(
                                 manifest = stream,
                                 target = target,
                                 fresh = destination.fresh,
+                                requestHeaders = sessionHeaders,
+                                convertToMp4 = settings.settings.value.convertTsToMp4,
                             )
+                        }
+                        finalTotal = result.bytes
+                        // The remux decides the real container, so the record
+                        // follows it (and the on-disk name when possible).
+                        val base = download.fileName.substringBeforeLast('.', download.fileName)
+                        val wanted = "$base.${result.extension}"
+                        if (!download.fileName.equals(wanted, ignoreCase = true) ||
+                            !download.mimeType.equals(result.mimeType, ignoreCase = true)
+                        ) {
+                            val renamed = DownloadFiles.rename(
+                                context,
+                                targetUri,
+                                wanted,
+                                result.mimeType,
+                            )
+                            if (renamed != null) {
+                                download = download.copy(
+                                    fileName = wanted,
+                                    mimeType = result.mimeType,
+                                    targetUri = renamed,
+                                    totalBytes = result.bytes,
+                                )
+                                targetUri = renamed
+                                repository.update(download)
+                            }
                         }
                     }
 
@@ -754,9 +782,13 @@ class DownloadManagerEngine(
      * Resolves a master playlist down to a media playlist and picks the
      * highest-bandwidth variant.
      */
-    private suspend fun resolveHls(url: String, variantIndex: Int = -1): StreamManifest = withContext(Dispatchers.IO) {
+    private suspend fun resolveHls(
+        url: String,
+        variantIndex: Int = -1,
+        requestHeaders: Map<String, String> = emptyMap(),
+    ): StreamManifest = withContext(Dispatchers.IO) {
         var playlistUrl = url
-        var content = fetchPlaylistText(playlistUrl)
+        var content = fetchPlaylistText(playlistUrl, requestHeaders)
         var variants: List<StreamVariant> = emptyList()
         var selected: StreamVariant? = null
 
@@ -768,7 +800,7 @@ class DownloadManagerEngine(
                 ?: variants.first()
             selected = best
             playlistUrl = best.url
-            content = fetchPlaylistText(playlistUrl)
+            content = fetchPlaylistText(playlistUrl, requestHeaders)
             playlist = HlsPlaylistParser.parse(playlistUrl, content)
         }
 
@@ -805,8 +837,12 @@ class DownloadManagerEngine(
         }
     }
 
-    private suspend fun resolveDash(url: String, variantIndex: Int = -1): StreamManifest = withContext(Dispatchers.IO) {
-        val result = DashParser.parse(url, fetchPlaylistText(url), variantIndex)
+    private suspend fun resolveDash(
+        url: String,
+        variantIndex: Int = -1,
+        requestHeaders: Map<String, String> = emptyMap(),
+    ): StreamManifest = withContext(Dispatchers.IO) {
+        val result = DashParser.parse(url, fetchPlaylistText(url, requestHeaders), variantIndex)
         StreamManifest(
             variants = result.variants,
             selectedVariant = result.selected,

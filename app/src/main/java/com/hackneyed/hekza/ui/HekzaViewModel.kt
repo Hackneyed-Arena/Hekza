@@ -560,6 +560,8 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setCloseOnComplete(enabled: Boolean) = settingsStore.setCloseOnComplete(enabled)
 
+    fun setConvertTsToMp4(enabled: Boolean) = settingsStore.setConvertTsToMp4(enabled)
+
     fun dismissAllFilesPrompt() = settingsStore.setAllFilesPromptShown()
 
     fun setQuietHours(enabled: Boolean, start: Int, end: Int) {

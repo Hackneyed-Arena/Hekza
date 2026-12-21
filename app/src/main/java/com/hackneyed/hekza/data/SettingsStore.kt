@@ -45,6 +45,8 @@ data class AppSettings(
     val quietEnd: Int = 7 * 60,
     val closeOnComplete: Boolean = false,
     val allFilesPromptShown: Boolean = false,
+    /** Remux MPEG-TS / ADTS parts into MP4 after downloading. */
+    val convertTsToMp4: Boolean = true,
 )
 
 class SettingsStore(context: Context) {
@@ -88,6 +90,7 @@ class SettingsStore(context: Context) {
             ).coerceIn(0, 1439),
             closeOnComplete = prefs.getBoolean(KEY_CLOSE_ON_COMPLETE, false),
             allFilesPromptShown = prefs.getBoolean(KEY_ALL_FILES_PROMPT, false),
+            convertTsToMp4 = prefs.getBoolean(KEY_CONVERT_TS_MP4, true),
         )
     }
 
@@ -169,6 +172,11 @@ class SettingsStore(context: Context) {
         _settings.update { it.copy(closeOnComplete = enabled) }
     }
 
+    fun setConvertTsToMp4(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CONVERT_TS_MP4, enabled).apply()
+        _settings.update { it.copy(convertTsToMp4 = enabled) }
+    }
+
     fun setMaxConcurrent(count: Int) {
         val clamped = count.coerceIn(1, 10)
         prefs.edit().putInt(KEY_MAX_CONCURRENT, clamped).apply()
@@ -195,6 +203,7 @@ class SettingsStore(context: Context) {
         private const val KEY_QUIET_END_MIN = "quiet_end_min"
         private const val KEY_CLOSE_ON_COMPLETE = "close_on_complete"
         private const val KEY_ALL_FILES_PROMPT = "all_files_prompt"
+        private const val KEY_CONVERT_TS_MP4 = "convert_ts_mp4"
 
         private val DOWNLOAD_PATHS = setOf("/Download", "/Download/Media", "/Download/APKs")
 
