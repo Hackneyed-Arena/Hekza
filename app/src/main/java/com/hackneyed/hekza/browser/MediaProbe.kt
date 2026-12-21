@@ -31,11 +31,15 @@ class MediaProbe(
     }
 
     fun onRequest(url: String) {
+        // The WebView can still deliver requests while it is being released.
+        if (executor.isShutdown) return
         if (!shouldProbe(url)) return
         val current = generation
         if (!probed.add(url)) return
         val requestHeaders = headers.forUrl(url)
-        executor.execute { probe(url, requestHeaders, current) }
+        runCatching {
+            executor.execute { probe(url, requestHeaders, current) }
+        }
     }
 
     fun shutdown() {
