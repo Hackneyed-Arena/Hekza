@@ -47,11 +47,11 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
     val probe: StateFlow<ProbeResult?> = _probe.asStateFlow()
     private var probeJob: Job? = null
 
-    fun probeLink(url: String) {
+    fun probeLink(url: String, requestHeaders: Map<String, String> = emptyMap()) {
         probeJob?.cancel()
         _probe.value = null
         probeJob = viewModelScope.launch {
-            _probe.value = engine.probe(url)
+            _probe.value = engine.probe(url, requestHeaders)
         }
     }
 
@@ -83,6 +83,11 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
                     totalBytes = link.sizeBytes.coerceAtLeast(0L),
                     status = DownloadStatus.QUEUED.name,
                     segmentCount = settings.value.segments,
+                    requestHeaders = if (link.requestHeaders.isEmpty()) {
+                        ""
+                    } else {
+                        org.json.JSONObject(link.requestHeaders).toString()
+                    },
                 ),
             )
             engine.start(id)

@@ -42,6 +42,8 @@ data class DownloadEntity(
     val segmentState: String = "",
     /** ETag or Last-Modified captured at start, to detect a changed remote file. */
     val remoteValidator: String? = null,
+    /** JSON map of browser session headers (Referer, Origin, UA, Cookie). */
+    val requestHeaders: String = "",
     val errorMessage: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),

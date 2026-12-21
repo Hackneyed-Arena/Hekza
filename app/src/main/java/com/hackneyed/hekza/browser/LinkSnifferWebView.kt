@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -542,6 +543,9 @@ fun LinkSnifferWebView(
 ) {
     // Read at request time so toggling the setting affects the live WebView.
     val adBlockEnabledState = rememberUpdatedState(adBlockEnabled)
+    // Per-tab capture state shared by the main WebView and its popups.
+    val sessionHeaders = remember { SessionHeaders() }
+    val mediaProbe = remember(sniffer) { MediaProbe(sniffer, sessionHeaders) }
     AndroidView(
         modifier = modifier,
         factory = { context ->
@@ -661,6 +665,13 @@ fun LinkSnifferWebView(
                                         AdBlocker.isBlockedHost(popupContext, url)
                                     ) {
                                         return AdBlocker.emptyResponse()
+                                    }
+                                    if (url != null) {
+                                        if (request.method == "GET") {
+                                            sessionHeaders.record(url, request.requestHeaders)
+                                        }
+                                        sniffer.offerNetwork(url)
+                                        mediaProbe.onRequest(url)
                                     }
                                     return super.shouldInterceptRequest(view, request)
                                 }
@@ -809,6 +820,8 @@ fun LinkSnifferWebView(
                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                         super.onPageStarted(view, url, favicon)
                         sniffer.reset()
+                        sessionHeaders.clear()
+                        mediaProbe.onPageStarted()
                         controller.onStarted(url.orEmpty())
                     }
 
@@ -863,7 +876,13 @@ fun LinkSnifferWebView(
                         }
                         val response = super.shouldInterceptRequest(view, request)
                         if (url != null) {
+                            if (request.method == "GET") {
+                                sessionHeaders.record(url, request.requestHeaders)
+                            }
                             sniffer.offerNetwork(url)
+                            // Extension-less media is identified by probing
+                            // the URL in the background.
+                            mediaProbe.onRequest(url)
                             // Extension-less media (videoplayback, stream
                             // endpoints) is recognized by its MIME type.
                             response?.mimeType?.let { mime ->
@@ -951,6 +970,8 @@ fun LinkSnifferWebView(
             }
         },
         onRelease = { view ->
+            mediaProbe.shutdown()
+            sessionHeaders.clear()
             fileChooser.cancel()
             permissionHost.cancel()
             jsDialogs.cancel()

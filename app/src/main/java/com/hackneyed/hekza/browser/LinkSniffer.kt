@@ -2,6 +2,7 @@ package com.hackneyed.hekza.browser
 
 import android.net.Uri
 import com.hackneyed.hekza.downloader.DownloadFiles
+import com.hackneyed.hekza.util.MediaUrls
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +21,8 @@ data class SniffedLink(
     val mimeType: String,
     val sizeBytes: Long = -1L,
     val source: SniffSource = SniffSource.NETWORK,
+    /** Session headers captured from the browser request (Referer, Origin, UA, Cookie). */
+    val requestHeaders: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -81,11 +84,45 @@ object LinkSniffer {
     }
 
     /** Individual stream fragments, not a whole file. */
-    private fun isSegment(url: String): Boolean {
-        val path = url.substringBefore('?').lowercase()
-        return path.endsWith(".ts") || path.endsWith(".m4s") ||
-            path.endsWith(".cmfv") || path.endsWith(".cmfa") ||
-            path.endsWith(".m4v") || path.contains("/segment")
+    private fun isSegment(url: String): Boolean = MediaUrls.isSegmentUrl(url)
+
+    /**
+     * Candidate produced by the background probe: classifies the bounded body
+     * prefix and MIME type, applies the size floor and derives a file name.
+     */
+    fun fromProbe(
+        url: String,
+        mimeType: String?,
+        length: Long,
+        kind: MediaUrls.ManifestKind?,
+        requestHeaders: Map<String, String> = emptyMap(),
+    ): SniffedLink? {
+        if (!isHttp(url)) return null
+        val mime = MediaUrls.normalizeMime(mimeType)
+        val extension = when {
+            kind == MediaUrls.ManifestKind.HLS || mime?.contains("mpegurl") == true -> "m3u8"
+            kind == MediaUrls.ManifestKind.DASH || mime?.contains("dash") == true -> "mpd"
+            mime?.contains("mp2t") == true -> "ts"
+            else -> null
+        }
+        val mediaMime = mime?.startsWith("video/") == true || mime?.startsWith("audio/") == true
+        if (extension == null && !mediaMime) return null
+        // Non-manifest items below the floor are trackers or tiny icons.
+        if (extension == null && length in 1 until MediaUrls.MIN_MEDIA_SIZE) return null
+        val derived = DownloadFiles.fileNameFromUrl(url)
+        val fileName = when {
+            derived.contains('.') -> derived
+            extension != null -> "media.$extension"
+            else -> "media." + (mime?.substringAfter('/')?.substringBefore('+') ?: "bin")
+        }
+        return SniffedLink(
+            url = url,
+            fileName = DownloadFiles.sanitizeFileName(fileName),
+            mimeType = mime ?: extension?.let { DownloadFiles.guessMimeType("file.$it") }.orEmpty(),
+            sizeBytes = length,
+            source = SniffSource.NETWORK,
+            requestHeaders = requestHeaders,
+        )
     }
 
     /** Sniff a network request URL; only known downloadable extensions pass. */
@@ -144,8 +181,35 @@ class LinkSnifferState {
 
     fun offer(link: SniffedLink?) {
         if (link == null) return
+        // Segments belong to a manifest candidate, never to the list.
+        if (MediaUrls.isSegmentUrl(link.url)) return
         val key = link.url.substringBefore('#')
         if (!seen.add(key)) return
+        // Re-capture of the same item (refreshed query token): update it in
+        // place instead of listing a duplicate.
+        val existing = _links.value.firstOrNull { item ->
+            MediaUrls.baseUrl(item.url) == MediaUrls.baseUrl(link.url) &&
+                item.fileName == link.fileName &&
+                item.mimeType == link.mimeType &&
+                item.sizeBytes == link.sizeBytes
+        }
+        if (existing != null) {
+            _links.update { current ->
+                current.map { item ->
+                    if (item === existing) {
+                        existing.copy(
+                            url = link.url,
+                            requestHeaders = link.requestHeaders.ifEmpty {
+                                existing.requestHeaders
+                            },
+                        )
+                    } else {
+                        item
+                    }
+                }
+            }
+            return
+        }
         _links.update { current -> current + link }
     }
 

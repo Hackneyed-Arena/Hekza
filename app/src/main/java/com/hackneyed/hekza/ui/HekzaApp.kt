@@ -381,7 +381,7 @@ fun HekzaApp(
             link = link,
             probe = probe,
             settings = settings,
-            onProbe = { viewModel.probeLink(link.url) },
+            onProbe = { viewModel.probeLink(link.url, link.requestHeaders) },
             onDismiss = {
                 confirmLink = null
                 viewModel.clearProbe()
