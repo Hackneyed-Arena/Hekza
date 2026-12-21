@@ -57,6 +57,15 @@ import com.hackneyed.hekza.ui.components.fileVisualFor
 import com.hackneyed.hekza.util.Format
 import java.util.Locale
 
+/** Playlist-style names that say nothing about the actual video. */
+private fun isGenericMediaName(name: String): Boolean {
+    val stem = name.substringBeforeLast('.').lowercase()
+    return stem in setOf(
+        "master", "index", "playlist", "media", "manifest", "video",
+        "stream", "chunklist", "prog_index", "file",
+    )
+}
+
 /**
  * Mandatory confirmation before a download starts. Every entry point (browser
  * link, sniffer sheet, manual URL) funnels through this sheet.
@@ -74,9 +83,23 @@ fun DownloadConfirmSheet(
     val context = LocalContext.current
     val visual = fileVisualFor(link.fileName, link.mimeType)
 
-    var fileName by rememberSaveable(link.url) {
-        mutableStateOf(DownloadFiles.sanitizeFileName(link.fileName))
+    // Generic playlist names ("master.m3u8") are replaced by the page or
+    // video title when one was captured.
+    val defaultFileName = remember(link) {
+        DownloadFiles.sanitizeFileName(
+            if (isGenericMediaName(link.fileName) && !link.title.isNullOrBlank()) {
+                val extension = link.fileName.substringAfterLast('.', "")
+                if (extension.isBlank()) {
+                    link.title!!
+                } else {
+                    "${link.title}.$extension"
+                }
+            } else {
+                link.fileName
+            },
+        )
     }
+    var fileName by rememberSaveable(link.url) { mutableStateOf(defaultFileName) }
     var folder by remember(link.url) {
         mutableStateOf(SettingsStore.presetFor(visual.suggestedFolder))
     }
@@ -110,7 +133,7 @@ fun DownloadConfirmSheet(
 
     LaunchedEffect(probe) {
         val probed = probe?.fileName?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
-        if (fileName == DownloadFiles.sanitizeFileName(link.fileName)) {
+        if (fileName == defaultFileName) {
             fileName = DownloadFiles.sanitizeFileName(probed)
         }
     }

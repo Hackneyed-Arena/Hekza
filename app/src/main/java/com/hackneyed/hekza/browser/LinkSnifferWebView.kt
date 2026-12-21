@@ -39,6 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import androidx.core.content.FileProvider
 import java.io.File
 
@@ -70,6 +72,14 @@ private fun newTabLinkScript(): String = """
       }, true);
     })();
 """.trimIndent()
+
+/**
+ * Registers the media JS bridge. Kept as its own function so lint sees the
+ * concrete type instead of the inlined type parameter from `remember`.
+ */
+private fun WebView.installMediaJsBridge(bridge: MediaJsBridge) {
+    addJavascriptInterface(bridge, MediaJsBridge.JS_NAME)
+}
 
 /** Pulls a blob URL out of the page and streams it into [BlobDownloadBridge]. */
 private fun blobFetchScript(
@@ -546,6 +556,24 @@ fun LinkSnifferWebView(
     // Per-tab capture state shared by the main WebView and its popups.
     val sessionHeaders = remember { SessionHeaders() }
     val mediaProbe = remember(sniffer) { MediaProbe(sniffer, sessionHeaders) }
+    val supportsDocumentStart = remember {
+        WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+    }
+    // Explicit type: lint cannot resolve the inlined generic from remember().
+    val mediaJsBridge: MediaJsBridge = remember {
+        MediaJsBridge(
+            onMedia = { url, _, title, _ ->
+                if (url.startsWith("blob:")) {
+                    sniffer.attachObjectUrl(url)
+                } else {
+                    sniffer.noteTitle(url, title)
+                }
+            },
+            onObjectUrl = { url, mime, size, createdAt ->
+                sniffer.noteObjectUrl(url, mime, size, createdAt)
+            },
+        )
+    }
     AndroidView(
         modifier = modifier,
         factory = { context ->
@@ -593,6 +621,14 @@ fun LinkSnifferWebView(
                 if (desktopMode) settings.userAgentString = DESKTOP_USER_AGENT
 
                 blobBridge?.let { addJavascriptInterface(it, BlobDownloadBridge.JS_NAME) }
+                installMediaJsBridge(mediaJsBridge)
+                if (supportsDocumentStart) {
+                    WebViewCompat.addDocumentStartJavaScript(
+                        this,
+                        mediaJsHooksScript(),
+                        setOf("*"),
+                    )
+                }
                 addJavascriptInterface(
                     NewTabBridge { url -> onOpenInNewTab?.invoke(url) },
                     NewTabBridge.JS_NAME,
@@ -647,6 +683,15 @@ fun LinkSnifferWebView(
                             settings.setSupportMultipleWindows(true)
                             settings.mediaPlaybackRequiresUserGesture = false
 
+                            installMediaJsBridge(mediaJsBridge)
+                            if (supportsDocumentStart) {
+                                WebViewCompat.addDocumentStartJavaScript(
+                                    this,
+                                    mediaJsHooksScript(),
+                                    setOf("*"),
+                                )
+                            }
+
                             webChromeClient = object : WebChromeClient() {
                                 override fun onCloseWindow(window: WebView?) {
                                     popupState.close()
@@ -682,6 +727,9 @@ fun LinkSnifferWebView(
                                     favicon: Bitmap?,
                                 ) {
                                     super.onPageStarted(view, url, favicon)
+                                    if (!supportsDocumentStart) {
+                                        view?.evaluateJavascript(mediaJsHooksScript(), null)
+                                    }
                                     // A popup whose main document is an ad is
                                     // closed instead of showing a blank sheet.
                                     if (url != null &&
@@ -822,6 +870,10 @@ fun LinkSnifferWebView(
                         sniffer.reset()
                         sessionHeaders.clear()
                         mediaProbe.onPageStarted()
+                        if (!supportsDocumentStart) {
+                            // Older WebViews: install the hooks at page start.
+                            view?.evaluateJavascript(mediaJsHooksScript(), null)
+                        }
                         controller.onStarted(url.orEmpty())
                     }
 
