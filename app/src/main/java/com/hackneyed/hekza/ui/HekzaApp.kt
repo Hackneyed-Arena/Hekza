@@ -19,6 +19,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -166,14 +167,20 @@ fun HekzaApp(
             it.statusEnum == DownloadStatus.QUEUED ||
             it.statusEnum == DownloadStatus.PAUSED
     }
+    val completedCount = downloads.count { it.statusEnum == DownloadStatus.COMPLETED }
     var queueWasBusy by remember { mutableStateOf(false) }
-    // "Close when finished": once the queue drains after being busy, leave.
-    LaunchedEffect(queueBusy, settings.closeOnComplete) {
+    var completedAtBusyStart by remember { mutableIntStateOf(completedCount) }
+    // "Close when finished": once the queue drains after real work completes.
+    // Ignore drains caused only by failures/cancellations (e.g. a bad URL).
+    LaunchedEffect(queueBusy, settings.closeOnComplete, completedCount) {
         if (queueBusy) {
+            if (!queueWasBusy) completedAtBusyStart = completedCount
             queueWasBusy = true
-        } else if (queueWasBusy && settings.closeOnComplete) {
+        } else if (queueWasBusy && settings.closeOnComplete && completedCount > completedAtBusyStart) {
             queueWasBusy = false
             activity?.finishAndRemoveTask()
+        } else if (!queueBusy) {
+            queueWasBusy = false
         }
     }
 
