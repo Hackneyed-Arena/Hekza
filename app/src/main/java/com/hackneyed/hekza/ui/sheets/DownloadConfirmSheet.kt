@@ -43,6 +43,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
@@ -54,6 +56,7 @@ import com.hackneyed.hekza.downloader.DownloadFiles
 import com.hackneyed.hekza.downloader.ProbeResult
 import com.hackneyed.hekza.downloader.stream.StreamVariant
 import com.hackneyed.hekza.ui.components.fileVisualFor
+import com.hackneyed.hekza.ui.components.resumableLabel
 import com.hackneyed.hekza.util.Format
 import java.util.Locale
 
@@ -155,18 +158,32 @@ fun DownloadConfirmSheet(
         link.url.substringBefore('?').endsWith(".mpd", ignoreCase = true) -> "DASH stream"
         else -> null
     }
-    val meta = buildList {
-        add(visual.kindLabel)
-        if (streamLabel != null) {
-            add(streamLabel)
-        } else {
-            add(if (size > 0) Format.bytes(size) else "Size unknown")
+    val isStream = streamLabel != null || probe?.streamVariants?.isNotEmpty() == true
+    val resumable: Boolean? = when {
+        isStream -> true
+        probe != null -> probe.supportsRanges
+        else -> null
+    }
+    val meta = buildAnnotatedString {
+        append(
+            buildList {
+                add(visual.kindLabel)
+                if (streamLabel != null) {
+                    add(streamLabel)
+                } else {
+                    add(if (size > 0) Format.bytes(size) else "Size unknown")
+                }
+                mime.takeIf { it.isNotBlank() }?.let(::add)
+                if (probe?.encrypted == true) {
+                    add(if (probe.multiKey) "Encrypted (multi-key)" else "Encrypted")
+                }
+            }.joinToString(" · "),
+        )
+        if (resumable != null) {
+            append(" · ")
+            append(resumableLabel(resumable))
         }
-        mime.takeIf { it.isNotBlank() }?.let(::add)
-        if (probe?.encrypted == true) {
-            add(if (probe.multiKey) "Encrypted (multi-key)" else "Encrypted")
-        }
-    }.joinToString(" · ")
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -195,7 +212,7 @@ fun DownloadConfirmSheet(
                         text = meta,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

@@ -251,6 +251,7 @@ fun HekzaApp(
                         }
                     },
                     onAbout = { showAbout = true },
+                    showResumableDot = settings.showResumableDot,
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -271,6 +272,7 @@ fun HekzaApp(
                     onCloseOnCompleteChange = viewModel::setCloseOnComplete,
                     onConvertTsToMp4Change = viewModel::setConvertTsToMp4,
                     onDisableCataloguingChange = viewModel::setDisableCataloguing,
+                    onShowResumableDotChange = viewModel::setShowResumableDot,
                     onExportDownloads = { uri -> viewModel.exportDownloads(uri, csv = false) },
                     onImportDownloads = viewModel::importDownloads,
                     onCheckForUpdates = {

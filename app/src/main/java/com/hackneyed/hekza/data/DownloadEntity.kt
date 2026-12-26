@@ -44,6 +44,8 @@ data class DownloadEntity(
     val remoteValidator: String? = null,
     /** JSON map of browser session headers (Referer, Origin, UA, Cookie). */
     val requestHeaders: String = "",
+    /** Whether the server accepted Range requests for this download. */
+    val supportsRanges: Boolean = false,
     /** Page the link was captured from, used to refresh expired links. */
     val sourcePageUrl: String? = null,
     val errorMessage: String? = null,
