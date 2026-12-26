@@ -9,6 +9,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import com.hackneyed.hekza.di.ServiceLocator
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,10 +39,18 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             HekzaTheme {
-                HekzaApp(
-                    incomingTorrent = incomingTorrent,
-                    onIncomingTorrentHandled = { incomingTorrent = null },
-                )
+                // Paint the Compose root even before the first frame renders,
+                // so there is never a transparent gap over the launch window.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surface),
+                ) {
+                    HekzaApp(
+                        incomingTorrent = incomingTorrent,
+                        onIncomingTorrentHandled = { incomingTorrent = null },
+                    )
+                }
             }
         }
         ServiceLocator.engine.resumeInterrupted()
