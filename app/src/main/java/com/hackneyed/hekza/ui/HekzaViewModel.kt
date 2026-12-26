@@ -51,7 +51,8 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
         probeJob?.cancel()
         _probe.value = null
         probeJob = viewModelScope.launch {
-            _probe.value = engine.probe(url, requestHeaders)
+            _probe.value = runCatching { engine.probe(url, requestHeaders) }
+                .getOrDefault(ProbeResult())
         }
     }
 
@@ -62,39 +63,41 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun enqueue(link: SniffedLink, fileName: String, folder: FolderRef, variantIndex: Int = -1) {
         viewModelScope.launch {
-            val sanitized = uniqueFileName(
-                base = DownloadFiles.sanitizeFileName(fileName),
-                folderPath = folder.path,
-            )
-            // The chosen stream quality rides along in the URL fragment:
-            // OkHttp strips it from requests, and it survives pause/resume.
-            val url = if (variantIndex >= 0) {
-                "${link.url.substringBefore('#')}#hekza-q=$variantIndex"
-            } else {
-                link.url
-            }
-            val id = repository.insert(
-                DownloadEntity(
-                    url = url,
-                    fileName = sanitized,
-                    mimeType = link.mimeType.ifBlank { DownloadFiles.guessMimeType(sanitized) },
-                    folderUri = folder.uri,
+            runCatching {
+                val sanitized = uniqueFileName(
+                    base = DownloadFiles.sanitizeFileName(fileName),
                     folderPath = folder.path,
-                    totalBytes = link.sizeBytes.coerceAtLeast(0L),
-                    status = DownloadStatus.QUEUED.name,
-                    segmentCount = settings.value.segments,
-                    requestHeaders = if (link.requestHeaders.isEmpty()) {
-                        ""
-                    } else {
-                        org.json.JSONObject(link.requestHeaders).toString()
-                    },
-                    sourcePageUrl = link.requestHeaders.entries
-                        .firstOrNull { it.key.equals("Referer", ignoreCase = true) }
-                        ?.value
-                        ?.takeIf { it.isNotBlank() },
-                ),
-            )
-            engine.start(id)
+                )
+                // The chosen stream quality rides along in the URL fragment:
+                // OkHttp strips it from requests, and it survives pause/resume.
+                val url = if (variantIndex >= 0) {
+                    "${link.url.substringBefore('#')}#hekza-q=$variantIndex"
+                } else {
+                    link.url
+                }
+                val id = repository.insert(
+                    DownloadEntity(
+                        url = url,
+                        fileName = sanitized,
+                        mimeType = link.mimeType.ifBlank { DownloadFiles.guessMimeType(sanitized) },
+                        folderUri = folder.uri,
+                        folderPath = folder.path,
+                        totalBytes = link.sizeBytes.coerceAtLeast(0L),
+                        status = DownloadStatus.QUEUED.name,
+                        segmentCount = settings.value.segments,
+                        requestHeaders = if (link.requestHeaders.isEmpty()) {
+                            ""
+                        } else {
+                            org.json.JSONObject(link.requestHeaders).toString()
+                        },
+                        sourcePageUrl = link.requestHeaders.entries
+                            .firstOrNull { it.key.equals("Referer", ignoreCase = true) }
+                            ?.value
+                            ?.takeIf { it.isNotBlank() },
+                    ),
+                )
+                engine.start(id)
+            }
         }
     }
 
