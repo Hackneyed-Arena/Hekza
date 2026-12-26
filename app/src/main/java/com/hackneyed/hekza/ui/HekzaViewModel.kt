@@ -564,6 +564,8 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setDisableCataloguing(enabled: Boolean) = settingsStore.setDisableCataloguing(enabled)
 
+    fun setShowResumableDot(enabled: Boolean) = settingsStore.setShowResumableDot(enabled)
+
     fun dismissAllFilesPrompt() = settingsStore.setAllFilesPromptShown()
 
     fun setQuietHours(enabled: Boolean, start: Int, end: Int) {

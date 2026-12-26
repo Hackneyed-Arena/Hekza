@@ -45,6 +45,8 @@ data class AppSettings(
     val quietEnd: Int = 7 * 60,
     val closeOnComplete: Boolean = false,
     val allFilesPromptShown: Boolean = false,
+    /** Show a green/red resumable dot on downloading rows. */
+    val showResumableDot: Boolean = true,
     /** When on, every download uses [defaultFolder] with no type subfolders. */
     val disableCataloguing: Boolean = false,
     val convertTsToMp4: Boolean = true,
@@ -93,6 +95,7 @@ class SettingsStore(context: Context) {
             allFilesPromptShown = prefs.getBoolean(KEY_ALL_FILES_PROMPT, false),
             convertTsToMp4 = prefs.getBoolean(KEY_CONVERT_TS_MP4, true),
             disableCataloguing = !prefs.getBoolean(KEY_CATALOG_BY_TYPE, true),
+            showResumableDot = prefs.getBoolean(KEY_SHOW_RESUMABLE_DOT, true),
         )
     }
 
@@ -179,6 +182,11 @@ class SettingsStore(context: Context) {
         _settings.update { it.copy(convertTsToMp4 = enabled) }
     }
 
+    fun setShowResumableDot(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_RESUMABLE_DOT, enabled).apply()
+        _settings.update { it.copy(showResumableDot = enabled) }
+    }
+
     fun setDisableCataloguing(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_CATALOG_BY_TYPE, !enabled).apply()
         _settings.update { it.copy(disableCataloguing = enabled) }
@@ -212,6 +220,7 @@ class SettingsStore(context: Context) {
         private const val KEY_ALL_FILES_PROMPT = "all_files_prompt"
         private const val KEY_CONVERT_TS_MP4 = "convert_ts_mp4"
         private const val KEY_CATALOG_BY_TYPE = "catalog_by_type"
+        private const val KEY_SHOW_RESUMABLE_DOT = "show_resumable_dot"
 
         private val DOWNLOAD_PATHS = setOf("/Download", "/Download/Media", "/Download/APKs")
 

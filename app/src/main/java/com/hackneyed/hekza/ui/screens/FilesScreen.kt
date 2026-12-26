@@ -103,6 +103,7 @@ fun FilesScreen(
     onInspect: suspend (DownloadEntity) -> FileInspection?,
     onRefreshLink: (DownloadEntity) -> Unit,
     onAbout: () -> Unit,
+    showResumableDot: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
@@ -416,6 +417,7 @@ fun FilesScreen(
                         onDeleteRequest = { pendingDelete = download },
                         selected = download.id in selectedIds,
                         selectionMode = selectedIds.isNotEmpty(),
+                        showResumableDot = showResumableDot,
                         onSelectToggle = {
                             selectedIds = if (download.id in selectedIds) {
                                 selectedIds - download.id

@@ -543,6 +543,11 @@ class DownloadManagerEngine(
                     download = download.copy(folderPath = saveDir.absolutePath)
                     repository.update(download)
                 }
+                // libtorrent keeps its resume state on disk.
+                if (!download.supportsRanges) {
+                    download = download.copy(supportsRanges = true)
+                    repository.update(download)
+                }
                 val result = torrents.download(download.url, saveDir) { done, total, speed, name ->
                     speeds.update { it + (id to speed) }
                     repository.updateProgress(id, done, total, speed, "")
@@ -589,6 +594,7 @@ class DownloadManagerEngine(
             var supportsRanges = true
             var remoteChanged = false
             if (stream != null) {
+                // Part-based streams can always resume from committed parts.
                 val baseName = download.fileName.substringBeforeLast('.', download.fileName)
                 val resolvedName = "$baseName.${stream.extension}"
                 if (resolvedName != download.fileName || stream.mimeType != download.mimeType) {
@@ -597,6 +603,7 @@ class DownloadManagerEngine(
                 }
             } else if (blobFile != null) {
                 total = blobFile.length()
+                supportsRanges = false
             } else {
                 // Always probe: it yields the validator that detects a changed
                 // remote file before resuming into stale bytes.
@@ -612,6 +619,7 @@ class DownloadManagerEngine(
                         totalBytes = probe.contentLength.takeIf { it > 0L } ?: download.totalBytes,
                         segmentState = "",
                         remoteValidator = probe.validator,
+                        supportsRanges = probe.supportsRanges,
                     )
                     repository.update(download)
                 } else {
@@ -621,16 +629,22 @@ class DownloadManagerEngine(
                     val validator = probe.validator ?: download.remoteValidator
                     if (total != download.totalBytes ||
                         mime != download.mimeType ||
-                        validator != download.remoteValidator
+                        validator != download.remoteValidator ||
+                        supportsRanges != download.supportsRanges
                     ) {
                         download = download.copy(
                             totalBytes = total,
                             mimeType = mime,
                             remoteValidator = validator,
+                            supportsRanges = supportsRanges,
                         )
                         repository.update(download)
                     }
                 }
+            }
+            if (download.supportsRanges != supportsRanges) {
+                download = download.copy(supportsRanges = supportsRanges)
+                repository.update(download)
             }
 
             // Fail early (with a readable message) instead of crashing when

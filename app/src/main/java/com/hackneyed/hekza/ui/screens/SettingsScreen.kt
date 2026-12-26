@@ -105,6 +105,7 @@ fun SettingsScreen(
     onCloseOnCompleteChange: (Boolean) -> Unit,
     onConvertTsToMp4Change: (Boolean) -> Unit,
     onDisableCataloguingChange: (Boolean) -> Unit,
+    onShowResumableDotChange: (Boolean) -> Unit,
     onSpeedLimitChange: (Long) -> Unit,
     onSearchEngineChange: (String) -> Unit,
     onAdBlockChange: (Boolean) -> Unit,
@@ -273,6 +274,28 @@ fun SettingsScreen(
                             Switch(
                                 checked = settings.disableCataloguing,
                                 onCheckedChange = onDisableCataloguingChange,
+                            )
+                        },
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    SettingRow(
+                        icon = Icons.Rounded.Bolt,
+                        title = "Resumable indicator",
+                        subtitle = if (settings.showResumableDot) {
+                            "Green or red dot on downloading rows"
+                        } else {
+                            "Hidden"
+                        },
+                        onClick = { onShowResumableDotChange(!settings.showResumableDot) },
+                        trailing = {
+                            Switch(
+                                checked = settings.showResumableDot,
+                                onCheckedChange = onShowResumableDotChange,
                             )
                         },
                     )

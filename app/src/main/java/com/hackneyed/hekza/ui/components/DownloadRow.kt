@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hackneyed.hekza.data.DownloadEntity
 import com.hackneyed.hekza.data.DownloadStatus
+import com.hackneyed.hekza.ui.components.ResumableDot
 import com.hackneyed.hekza.util.Format
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -64,6 +66,7 @@ fun DownloadRow(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     selectionMode: Boolean = false,
+    showResumableDot: Boolean = true,
     onSelectToggle: () -> Unit = {},
     onLongPress: () -> Unit = {},
 ) {
@@ -148,6 +151,7 @@ fun DownloadRow(
             onEditLink = onEditLink,
             selected = selected,
             selectionMode = selectionMode,
+            showResumableDot = showResumableDot,
             onSelectToggle = onSelectToggle,
             onLongPress = onLongPress,
         )
@@ -162,6 +166,7 @@ private fun DownloadRowContent(
     onEditLink: () -> Unit,
     selected: Boolean,
     selectionMode: Boolean,
+    showResumableDot: Boolean,
     onSelectToggle: () -> Unit,
     onLongPress: () -> Unit,
 ) {
@@ -236,12 +241,19 @@ private fun DownloadRowContent(
                         .weight(1f)
                         .padding(horizontal = 10.dp),
                 ) {
-                    Text(
-                        text = download.fileName,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = download.fileName,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (showResumableDot && !completed) {
+                            Spacer(Modifier.width(6.dp))
+                            ResumableDot(download.supportsRanges)
+                        }
+                    }
                     Spacer(Modifier.height(1.dp))
                     Text(
                         text = metaText(download),
@@ -309,7 +321,9 @@ private fun DownloadRowContent(
 /** Fraction of the row width a swipe must cover before asking to remove. */
 private const val SWIPE_THRESHOLD = 0.4f
 
-private fun metaText(download: DownloadEntity): String = when (download.statusEnum) {    DownloadStatus.COMPLETED ->
+@Composable
+private fun metaText(download: DownloadEntity): String = when (download.statusEnum) {
+    DownloadStatus.COMPLETED ->
         "${Format.bytes(download.totalBytes)} · Completed"
 
     DownloadStatus.ACTIVE ->
