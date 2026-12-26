@@ -45,7 +45,8 @@ data class AppSettings(
     val quietEnd: Int = 7 * 60,
     val closeOnComplete: Boolean = false,
     val allFilesPromptShown: Boolean = false,
-    /** Remux MPEG-TS / ADTS parts into MP4 after downloading. */
+    /** When on, every download uses [defaultFolder] with no type subfolders. */
+    val disableCataloguing: Boolean = false,
     val convertTsToMp4: Boolean = true,
 )
 
@@ -91,6 +92,7 @@ class SettingsStore(context: Context) {
             closeOnComplete = prefs.getBoolean(KEY_CLOSE_ON_COMPLETE, false),
             allFilesPromptShown = prefs.getBoolean(KEY_ALL_FILES_PROMPT, false),
             convertTsToMp4 = prefs.getBoolean(KEY_CONVERT_TS_MP4, true),
+            disableCataloguing = !prefs.getBoolean(KEY_CATALOG_BY_TYPE, true),
         )
     }
 
@@ -177,6 +179,11 @@ class SettingsStore(context: Context) {
         _settings.update { it.copy(convertTsToMp4 = enabled) }
     }
 
+    fun setDisableCataloguing(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CATALOG_BY_TYPE, !enabled).apply()
+        _settings.update { it.copy(disableCataloguing = enabled) }
+    }
+
     fun setMaxConcurrent(count: Int) {
         val clamped = count.coerceIn(1, 10)
         prefs.edit().putInt(KEY_MAX_CONCURRENT, clamped).apply()
@@ -204,6 +211,7 @@ class SettingsStore(context: Context) {
         private const val KEY_CLOSE_ON_COMPLETE = "close_on_complete"
         private const val KEY_ALL_FILES_PROMPT = "all_files_prompt"
         private const val KEY_CONVERT_TS_MP4 = "convert_ts_mp4"
+        private const val KEY_CATALOG_BY_TYPE = "catalog_by_type"
 
         private val DOWNLOAD_PATHS = setOf("/Download", "/Download/Media", "/Download/APKs")
 
@@ -214,6 +222,18 @@ class SettingsStore(context: Context) {
             FolderRef(FolderRef.MEDIASTORE_URI, "/Download/APKs"),
             FolderRef(null, "/Documents"),
         )
+
+        /** Maps a type suggestion into a subfolder of [default], preserving its URI. */
+        fun catalogFolder(default: FolderRef, suggestedPath: String): FolderRef {
+            val sub = suggestedPath.trim('/').substringAfterLast('/')
+            return if (sub in CATALOG_FOLDERS) {
+                default.copy(path = default.path.trimEnd('/') + "/$sub")
+            } else {
+                default
+            }
+        }
+
+        private val CATALOG_FOLDERS = setOf("APKs", "Media", "Documents")
 
         /** Maps an auto-suggested path (by file type) to its preset. */
         fun presetFor(path: String): FolderRef =

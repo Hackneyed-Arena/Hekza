@@ -104,6 +104,7 @@ fun SettingsScreen(
     onQuietHoursChange: (Boolean, Int, Int) -> Unit,
     onCloseOnCompleteChange: (Boolean) -> Unit,
     onConvertTsToMp4Change: (Boolean) -> Unit,
+    onDisableCataloguingChange: (Boolean) -> Unit,
     onSpeedLimitChange: (Long) -> Unit,
     onSearchEngineChange: (String) -> Unit,
     onAdBlockChange: (Boolean) -> Unit,
@@ -253,6 +254,28 @@ fun SettingsScreen(
                             )
                         }
                     }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    SettingRow(
+                        icon = Icons.Rounded.Folder,
+                        title = "Disable cataloguing",
+                        subtitle = if (settings.disableCataloguing) {
+                            "Always save directly to ${settings.defaultFolder.path}"
+                        } else {
+                            "Sort into type folders inside ${settings.defaultFolder.path}"
+                        },
+                        onClick = { onDisableCataloguingChange(!settings.disableCataloguing) },
+                        trailing = {
+                            Switch(
+                                checked = settings.disableCataloguing,
+                                onCheckedChange = onDisableCataloguingChange,
+                            )
+                        },
+                    )
 
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),

@@ -562,6 +562,8 @@ class HekzaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setConvertTsToMp4(enabled: Boolean) = settingsStore.setConvertTsToMp4(enabled)
 
+    fun setDisableCataloguing(enabled: Boolean) = settingsStore.setDisableCataloguing(enabled)
+
     fun dismissAllFilesPrompt() = settingsStore.setAllFilesPromptShown()
 
     fun setQuietHours(enabled: Boolean, start: Int, end: Int) {
