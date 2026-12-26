@@ -270,6 +270,7 @@ fun HekzaApp(
                     onQuietHoursChange = viewModel::setQuietHours,
                     onCloseOnCompleteChange = viewModel::setCloseOnComplete,
                     onConvertTsToMp4Change = viewModel::setConvertTsToMp4,
+                    onDisableCataloguingChange = viewModel::setDisableCataloguing,
                     onExportDownloads = { uri -> viewModel.exportDownloads(uri, csv = false) },
                     onImportDownloads = viewModel::importDownloads,
                     onCheckForUpdates = {

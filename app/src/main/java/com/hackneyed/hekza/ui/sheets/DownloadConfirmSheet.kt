@@ -100,8 +100,14 @@ fun DownloadConfirmSheet(
         )
     }
     var fileName by rememberSaveable(link.url) { mutableStateOf(defaultFileName) }
-    var folder by remember(link.url) {
-        mutableStateOf(SettingsStore.presetFor(visual.suggestedFolder))
+    var folder by remember(link.url, settings.disableCataloguing, settings.defaultFolder) {
+        mutableStateOf(
+            if (settings.disableCataloguing) {
+                settings.defaultFolder
+            } else {
+                SettingsStore.catalogFolder(settings.defaultFolder, visual.suggestedFolder)
+            },
+        )
     }
     var folderExpanded by remember { mutableStateOf(false) }
     var qualityExpanded by remember { mutableStateOf(false) }
@@ -286,7 +292,7 @@ fun DownloadConfirmSheet(
                             },
                         )
                     }
-                    if (settings.defaultFolder.isTree) {
+                    if (settings.defaultFolder !in SettingsStore.PRESET_FOLDERS) {
                         DropdownMenuItem(
                             text = { Text("Default · ${settings.defaultFolder.path}") },
                             leadingIcon = { Icon(Icons.Rounded.Folder, null) },
